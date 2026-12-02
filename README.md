@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="Licencia MIT" src="https://img.shields.io/badge/licencia-MIT-blue"></a>
-  <a href="https://github.com/gaelrenzo/suite-electrica/releases"><img alt="Versión" src="https://img.shields.io/badge/versión-0.2.5%20(prueba)-orange"></a>
+  <a href="https://github.com/gaelrenzo/suite-electrica/releases"><img alt="Versión" src="https://img.shields.io/badge/versión-0.2.6%20(prueba)-orange"></a>
   <a href="https://github.com/gaelrenzo/suite-electrica/actions/workflows/rust.yml"><img alt="Pruebas Rust" src="https://github.com/gaelrenzo/suite-electrica/actions/workflows/rust.yml/badge.svg"></a>
   <a href="https://github.com/gaelrenzo/suite-electrica/actions/workflows/pruebas.yml"><img alt="Pruebas Python" src="https://github.com/gaelrenzo/suite-electrica/actions/workflows/pruebas.yml/badge.svg"></a>
   <img alt="Hecho en Rust" src="https://img.shields.io/badge/hecho%20en-Rust-b7410e?logo=rust">
@@ -57,7 +57,7 @@ herramientas comerciales que se usan en Perú, construida a partir de la normati
 | Comparador con PRESIO | [comparar-presio.exe](https://github.com/gaelrenzo/suite-electrica/releases/latest/download/comparar-presio.exe) | 1,4 MB |
 | Sumas de verificación | [SHA256SUMS.txt](https://github.com/gaelrenzo/suite-electrica/releases/latest/download/SHA256SUMS.txt) | — |
 
-Descargar y abrir: **no necesita instalación ni Python**. Versión de prueba 0.2.5 ·
+Descargar y abrir: **no necesita instalación ni Python**. Versión de prueba 0.2.6 ·
 [todas las versiones](https://github.com/gaelrenzo/suite-electrica/releases).
 
 > Windows puede mostrar el aviso de SmartScreen (ejecutable sin firmar):
