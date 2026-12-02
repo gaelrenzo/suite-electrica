@@ -97,3 +97,11 @@ perfil: `x = s`, `y = (z − z_ref)·exageración`.
 Origen E0 = 390 000, N0 = 8 248 000 (zona 19S, Puno), Z0 = 3 820 m; malla de 500 m.
 En el plano el TIN es exacto; en cono y colina el error respecto a la función es
 de discretización (malla 10 m: < 2 % del radio en curvas del cono).
+
+## Exportar a REDLIN/TOPOMAGIC
+
+«Exportar» escribe `perfil_redlin.tpg` con el formato 2 de importación documentado en el
+Manual de Usuario de REDLIN (§4.2.2) y su ejemplo `TPG_formato_2.tpg`: tabulado, latin-1, CRLF,
+ángulo = deflexión en el vértice (+ izquierda), etiqueta `vV01…` en vértices y `-` en el resto.
+Se abre en REDLIN con *Archivo > Importar*. El proyecto nativo (`.len/.top`) no se escribe: es un
+formato cerrado. Prueba: `tests/exportar_tpg.rs` (ida y vuelta con el lector de la suite).

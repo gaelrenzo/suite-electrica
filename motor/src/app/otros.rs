@@ -81,6 +81,10 @@ fn exportar_topo(app: &mut App) {
         dxf::aplicar_lamina(&mut d, &c_plano, carpeta_proyecto.as_deref())?;
         let mut out = vec![d.guardar(&c.join("plano.dxf"))?];
         out.push(suite_motor::kml::escribir_puntos_csv(&c.join("puntos.csv"), &puntos)?);
+        // perfil para «Archivo > Importar» de REDLIN/TOPOMAGIC
+        if let Some(p) = &t.perfil {
+            out.push(suite_motor::kml::escribir_tpg(&c.join("perfil_redlin.tpg"), p)?);
+        }
         if let Some(e) = &eje {
             let mut k = suite_motor::kml::Kml::nuevo(&titulo, &zona);
             k.linea("Eje", e, "ff0000ff", 3.0)?;
