@@ -113,7 +113,7 @@ pub fn escribir_tpg(ruta: &Path, p: &crate::geo::Perfil) -> Result<PathBuf, Stri
         let d = az(iv[k], iv[k + 1]) - az(iv[k - 1], iv[k]);
         ang[iv[k]] = -((d + 180.0).rem_euclid(360.0) - 180.0);
     }
-    let mut s = String::from("Acumulada(m)\tCota(m)\tAtributo\tAngulo(\u{b0})\tEtiqueta\tTerreno\tTip. Terreno\r\n");
+    let mut s = String::from("Acumulada(m)\tCota(m)\tAtributo\tAngulo(\u{b0}g)\tEtiqueta\tTerreno\tTip. Terreno\r\n");
     let mut ult = f64::NEG_INFINITY;
     for i in 0..n {
         if !es_v(i) && p.progresiva[i] - ult < 0.01 {
