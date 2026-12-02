@@ -46,10 +46,12 @@ no se verifica. Código de salida 3 si hay alertas.
 * Plantilla de conductores con valores **EJEMPLO** (r = ρ/S); reemplazar por la
   tabla K de la norma DGE o la ficha del fabricante.
 
-## Por implementar: red BT sobre rutas dadas (de un proyecto rural real)
+## Red BT sobre rutas dadas: `red::distribuir_en_rutas` (de un proyecto rural real)
 
 `autodistribuir` une postes en línea recta. En campo el proyectista dibuja las **rutas** (calles o caminos, KML) y
-la red debe seguirlas. Algoritmo validado en un proyecto (43 viviendas, 3 circuitos), para portar a `red.rs`:
+la red debe seguirlas. Algoritmo validado en un proyecto (43 viviendas, 3 circuitos). Implementados los pasos 1–5
+(`distribuir_en_rutas(rutas, lotes, sed, &ParamAutodistribucion)` → nodos con lotes y acometidas C/L); los pasos
+6–7 (circuitos, armados, fases) siguen en `autodisenar` o a mano:
 
 1. Grafo de rutas: uniones en T (extremo a < 3 m de otra ruta → vértice insertado en ella).
 2. Árbol desde la SED (BFS); la BT no baja por el tramo que solo es de MT.
@@ -62,4 +64,4 @@ la red debe seguirlas. Algoritmo validado en un proyecto (43 viviendas, 3 circui
    E2 cambio de sección, E1 resto (retenida si > 10°); E'n en poste de MT.
 7. Fases de usuarios monofásicos por momento eléctrico (de la carga más lejana a la más cercana) y caída
    fase-neutro con corriente de neutro fasorial.
-Prueba prevista: rutas en T con viviendas a ambos lados; todas a ≤ 30 m, vanos ≤ máximo, árbol conexo.
+Prueba `tests/red_rutas.rs`: rutas en T con viviendas a ambos lados; todas a ≤ 30 m, vanos ≤ máximo, árbol conexo.

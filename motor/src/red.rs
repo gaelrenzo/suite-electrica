@@ -1157,3 +1157,207 @@ pub fn autodistribuir(lotes: &[[f64; 2]], sed: [f64; 2], p: &ParamAutodistribuci
     }
     Ok(nodos)
 }
+
+/// Proyección de `p` sobre el segmento `a–b` (punto más cercano).
+fn proyectar(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
+    [a[0] + t * dx, a[1] + t * dy]
+}
+
+/// Red BT radial que sigue las **rutas** dadas (calles o caminos dibujados por el proyectista, p. ej. de un
+/// KML), en vez de unir postes en línea recta como [`autodistribuir`]:
+/// 1. uniones en T: el extremo de una ruta a < 3 m de otra se inserta en ella como vértice; la SED se
+///    inserta en la ruta más cercana;
+/// 2. árbol desde la SED (BFS) con postes en los vértices;
+/// 3. cada lote al poste más cercano si está a ≤ acometida larga; si no, poste en su proyección sobre la
+///    ruta y, si el lote sigue a > acometida larga, extensión de red hasta dejarlo a la acometida corta;
+/// 4. postes intermedios donde el vano supera el máximo;
+/// 5. poda de ramas sin carga y fusión de postes a < 12 m de su padre si no deja vanos > máximo ni
+///    acometidas > larga.
+/// Las rutas deben ser solo de BT (un tramo que sea solo de MT no se pasa). Validado en una red rural de
+/// 43 viviendas y 3 circuitos (docs/gridcraft.md).
+/// ponytail: búsquedas O(postes × lotes) y poda/fusión iterativas O(n²): bien para cientos de lotes.
+/// Fases, armados y circuitos quedan para `autodisenar` y el usuario.
+pub fn distribuir_en_rutas(rutas: &[Vec<[f64; 2]>], lotes: &[[f64; 2]], sed: [f64; 2], p: &ParamAutodistribucion) -> Result<Vec<Nodo>, String> {
+    const UNION_M: f64 = 3.0; // extremo a menos de esto de otra ruta = unión en T
+    const FUSION_M: f64 = 12.0; // postes más juntos que esto se fusionan si se puede
+    if lotes.is_empty() {
+        return Err("No hay lotes para distribuir".into());
+    }
+    let mut rutas: Vec<Vec<[f64; 2]>> = rutas.iter().filter(|r| r.len() >= 2).cloned().collect();
+    if rutas.is_empty() {
+        return Err("No hay rutas con al menos dos vértices".into());
+    }
+    if !(p.vano_max_m > 0.0 && p.acometida_corta_m > 0.0 && p.acometida_larga_m > p.acometida_corta_m) {
+        return Err("Vano máximo y acometidas deben ser positivos (corta < larga)".into());
+    }
+    let d = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    // inserta q0 en la ruta más cercana (salvo `salvo`) si está a < tope; devuelve el vértice usado
+    let insertar_en = |rutas: &mut Vec<Vec<[f64; 2]>>, q0: [f64; 2], salvo: usize, tope: f64| -> Option<[f64; 2]> {
+        let mut mejor: Option<(f64, usize, usize, [f64; 2])> = None;
+        for (r, pl) in rutas.iter().enumerate().filter(|x| x.0 != salvo) {
+            for i in 0..pl.len() - 1 {
+                let q = proyectar(q0, pl[i], pl[i + 1]);
+                if d(q, q0) < tope && mejor.map_or(true, |m| d(q, q0) < m.0) {
+                    mejor = Some((d(q, q0), r, i, q));
+                }
+            }
+        }
+        let (_, r, i, q) = mejor?;
+        let pl = &mut rutas[r];
+        Some(if d(q, pl[i]) <= 1.0 {
+            pl[i]
+        } else if d(q, pl[i + 1]) <= 1.0 {
+            pl[i + 1]
+        } else {
+            pl.insert(i + 1, q);
+            q
+        })
+    };
+    for r in 0..rutas.len() {
+        for fin in [false, true] {
+            let j = if fin { rutas[r].len() - 1 } else { 0 };
+            let q0 = rutas[r][j];
+            if let Some(q) = insertar_en(&mut rutas, q0, r, UNION_M) {
+                rutas[r][j] = q;
+            }
+        }
+    }
+    let sed = insertar_en(&mut rutas, sed, usize::MAX, f64::INFINITY).unwrap();
+    // grafo de vértices (clave al cm)
+    let mut idx: HashMap<(i64, i64), usize> = HashMap::new();
+    let mut xy: Vec<[f64; 2]> = Vec::new();
+    let mut ady: Vec<Vec<usize>> = Vec::new();
+    let mut id = |q: [f64; 2], xy: &mut Vec<[f64; 2]>, ady: &mut Vec<Vec<usize>>| -> usize {
+        *idx.entry(((q[0] * 100.0).round() as i64, (q[1] * 100.0).round() as i64)).or_insert_with(|| {
+            xy.push(q);
+            ady.push(Vec::new());
+            xy.len() - 1
+        })
+    };
+    for pl in &rutas {
+        for w in pl.windows(2) {
+            let (a, b) = (id(w[0], &mut xy, &mut ady), id(w[1], &mut xy, &mut ady));
+            if a != b {
+                ady[a].push(b);
+                ady[b].push(a);
+            }
+        }
+    }
+    let s = id(sed, &mut xy, &mut ady);
+    // árbol BFS desde la SED; `vivo[v] = false` = poste inexistente o eliminado
+    let mut padre: Vec<Option<usize>> = vec![None; xy.len()];
+    let mut vivo = vec![false; xy.len()];
+    vivo[s] = true;
+    let mut cola = std::collections::VecDeque::from([s]);
+    while let Some(u) = cola.pop_front() {
+        for &v in &ady[u] {
+            if !vivo[v] {
+                vivo[v] = true;
+                padre[v] = Some(u);
+                cola.push_back(v);
+            }
+        }
+    }
+    // poste nuevo `q` colgado de `de` (si `antes_de` = Some(b), además queda entre padre(b) y b)
+    let nuevo = |xy: &mut Vec<[f64; 2]>, padre: &mut Vec<Option<usize>>, vivo: &mut Vec<bool>, q: [f64; 2], de: Option<usize>, antes_de: Option<usize>| -> usize {
+        xy.push(q);
+        padre.push(de);
+        vivo.push(true);
+        let k = xy.len() - 1;
+        if let Some(b) = antes_de {
+            padre[b] = Some(k);
+        }
+        k
+    };
+    let cercano = |xy: &[[f64; 2]], vivo: &[bool], q: [f64; 2]| (0..xy.len()).filter(|&v| vivo[v]).min_by(|&a, &b| d(xy[a], q).total_cmp(&d(xy[b], q))).unwrap();
+    for &l in lotes {
+        if d(xy[cercano(&xy, &vivo, l)], l) <= p.acometida_larga_m {
+            continue;
+        }
+        let dq = |v: usize| d(proyectar(l, xy[padre[v].unwrap()], xy[v]), l);
+        let Some(b) = (0..xy.len()).filter(|&v| vivo[v] && padre[v].is_some()).min_by(|&x, &y| dq(x).total_cmp(&dq(y))) else {
+            continue; // red de un solo poste: el lote queda fuera de alcance (error abajo)
+        };
+        let a = padre[b].unwrap();
+        let q = proyectar(l, xy[a], xy[b]);
+        let k = if d(q, xy[b]) < 0.01 {
+            b
+        } else if d(q, xy[a]) < 0.01 {
+            a
+        } else {
+            nuevo(&mut xy, &mut padre, &mut vivo, q, Some(a), Some(b))
+        };
+        if d(q, l) > p.acometida_larga_m {
+            let f = (d(q, l) - p.acometida_corta_m) / d(q, l);
+            nuevo(&mut xy, &mut padre, &mut vivo, [q[0] + (l[0] - q[0]) * f, q[1] + (l[1] - q[1]) * f], Some(k), None);
+        }
+    }
+    // postes intermedios en los vanos largos
+    for b in 0..xy.len() {
+        let Some(a) = padre[b].filter(|_| vivo[b]) else { continue };
+        let (pa, pb) = (xy[a], xy[b]);
+        let n = (d(pa, pb) / p.vano_max_m - 1e-9).ceil() as usize;
+        for t in (1..n).rev() {
+            let f = t as f64 / n as f64;
+            let de = padre[b];
+            nuevo(&mut xy, &mut padre, &mut vivo, [pa[0] + (pb[0] - pa[0]) * f, pa[1] + (pb[1] - pa[1]) * f], de, Some(b));
+        }
+    }
+    // poda de ramas sin carga y fusión de postes muy juntos, hasta que no cambie nada
+    let asignar = |xy: &[[f64; 2]], vivo: &[bool]| lotes.iter().map(|&l| cercano(xy, vivo, l)).collect::<Vec<_>>();
+    loop {
+        let acom = asignar(&xy, &vivo);
+        let con_hijos: Vec<bool> = (0..xy.len()).map(|v| (0..xy.len()).any(|w| vivo[w] && padre[w] == Some(v))).collect();
+        let hojas: Vec<usize> = (0..xy.len()).filter(|&v| vivo[v] && v != s && !con_hijos[v] && !acom.contains(&v)).collect();
+        if !hojas.is_empty() {
+            hojas.iter().for_each(|&v| vivo[v] = false);
+            continue;
+        }
+        let fusion = (0..xy.len()).find(|&v| {
+            let Some(pa) = padre[v].filter(|_| vivo[v]) else { return false };
+            d(xy[pa], xy[v]) < FUSION_M
+                && lotes.iter().zip(&acom).all(|(&l, &k)| k != v || d(l, xy[pa]) <= p.acometida_larga_m)
+                && (0..xy.len()).all(|w| !vivo[w] || padre[w] != Some(v) || d(xy[w], xy[pa]) <= p.vano_max_m)
+        });
+        let Some(v) = fusion else { break };
+        let pa = padre[v];
+        padre.iter_mut().filter(|w| **w == Some(v)).for_each(|w| *w = pa);
+        vivo[v] = false;
+    }
+    let acom = asignar(&xy, &vivo);
+    if let Some(i) = (0..lotes.len()).find(|&i| d(lotes[i], xy[acom[i]]) > p.acometida_larga_m + 1e-6) {
+        return Err(format!("El lote {} queda a más de {} m de la red", i + 1, p.acometida_larga_m));
+    }
+    // nodos en orden BFS desde la SED, con sus lotes y acometidas (C/L)
+    let nodo = |v: usize, nombre: String, pa: Option<(usize, String)>| {
+        let mias: Vec<usize> = (0..lotes.len()).filter(|&i| acom[i] == v).collect();
+        let mut e = EstructuraBt::default();
+        e.acometidas = mias.iter().map(|&i| if d(lotes[i], xy[v]) <= p.acometida_corta_m { "C" } else { "L" }.to_string()).collect();
+        Nodo {
+            nodo: nombre,
+            longitud_m: pa.as_ref().map_or(0.0, |(u, _)| (d(xy[*u], xy[v]) * 100.0).round() / 100.0),
+            padre: pa.map(|x| x.1).unwrap_or_default(),
+            conductor: if v == s { String::new() } else { p.conductor.clone() },
+            lotes: mias.len() as f64,
+            este: Some(xy[v][0]),
+            norte: Some(xy[v][1]),
+            estructura: e,
+            ..Default::default()
+        }
+    };
+    let mut nombre: HashMap<usize, String> = HashMap::from([(s, "SED".to_string())]);
+    let mut nodos = vec![nodo(s, "SED".into(), None)];
+    let mut cola = std::collections::VecDeque::from([s]);
+    while let Some(u) = cola.pop_front() {
+        for v in (0..xy.len()).filter(|&v| vivo[v] && padre[v] == Some(u)) {
+            let n = format!("P{:02}", nodos.len());
+            nodos.push(nodo(v, n.clone(), Some((u, nombre[&u].clone()))));
+            nombre.insert(v, n);
+            cola.push_back(v);
+        }
+    }
+    Ok(nodos)
+}
