@@ -1,7 +1,7 @@
 //! Exportación sin interfaz: abre un proyecto `.sel`, calcula la línea y escribe las mismas salidas
 //! que los botones «Exportar» de TopoCraft y LineCraft.
 //!
-//! cargo run --release --example exportar -- <proyecto.sel> <carpeta> [--perfil RLT.xls|.tpg] [--estructuras lista.txt]
+//! cargo run --release --example exportar -- <proyecto.sel> <carpeta> [--perfil RLT.xls|.tpg] [--estructuras lista.txt] [--puntos-planta nube.csv]
 //!
 //! `--perfil` importa el perfil (como «Importar perfil (RLT/TPG)…»); `--estructuras` fija las estructuras
 //! con una lista `progresiva[;tipo[;armado[;EDS[;poste[;altura_amarre_m]]]]]` (como «Estructuras en progresivas…»). El proyecto
@@ -77,17 +77,34 @@ fn correr() -> Result<(), String> {
     let (eq, mayor, eje) = (doc.topo.equidistancia, doc.topo.mayor_cada, doc.eje.clone());
     let (nombre, zona) = (doc.nombre.clone(), doc.zona_utm.clone());
     let c_plano = caj("PLANO TOPOGRÁFICO Y TRAZO DE LA LÍNEA", "PT-01", "");
-    let t = doc.topografia()?;
-    let mut d = dxf::construir_plano_topo(&t.puntos, Some(&t.tin), &t.curvas, eq, mayor, eje.as_deref(), 1.0);
+    // curvas de nivel de la planta: de una nube aparte (--puntos-planta, p. ej. DEM del corredor) o del
+    // proyecto. Sin puntos ni caras del TIN: en una planta general solo tapan el trazo.
+    let curvas = match opcion("--puntos-planta") {
+        Some(f) => {
+            let mut d2 = doc.clone();
+            d2.importar_puntos(&f)?;
+            d2.topo.max_lado = Some(60.0); // ponytail: lado máx. fijo para un DEM de ~30 m; otra malla pide otro valor
+            d2.topografia()?.curvas.clone()
+        }
+        None => doc.topografia()?.curvas.clone(),
+    };
+    // texto ~2,5 mm en la lámina: tamaño según la extensión del trazo
+    let h = eje.as_deref().map_or(1.0, |e| {
+        let (xs, ys): (Vec<f64>, Vec<f64>) = e.iter().map(|q| (q[0], q[1])).unzip();
+        let span = |v: &[f64]| v.iter().cloned().fold(f64::NEG_INFINITY, f64::max) - v.iter().cloned().fold(f64::INFINITY, f64::min);
+        span(&xs).max(span(&ys)) / 350.0
+    });
+    let mut d = dxf::construir_plano_topo(&[], None, &curvas, eq, mayor, eje.as_deref(), h);
     if let Some(e) = &eje {
         // estructuras sobre el trazo en planta
         d.capa("ESTRUCTURAS", 1);
         for (n, s, _) in &est {
             let q = suite_motor::geo::punto_en_progresiva(e, *s);
-            d.circulo("ESTRUCTURAS", q, 4.0);
-            d.texto("ESTRUCTURAS", [q[0] + 6.0, q[1] + 6.0], 8.0, 0.0, n);
+            d.circulo("ESTRUCTURAS", q, 0.4 * h);
+            d.texto("ESTRUCTURAS", [q[0] + 0.6 * h, q[1] + 0.6 * h], h, 0.0, n);
         }
     }
+    let t = doc.topografia()?;
     dxf::aplicar_lamina(&mut d, &c_plano, None)?;
     out.push(d.guardar(&dir.join("plano_planta.dxf"))?);
     if let Some(pf) = &t.perfil {
