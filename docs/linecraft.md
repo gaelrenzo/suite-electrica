@@ -165,6 +165,9 @@ desnivel de amarres que reporta REDLIN, la catenaria de LineCraft reproduce:
 * `estado_final_vanos`: `tramo` (por defecto; vano regulador, cadenas de suspensión) o
   `por vano` (cada vano con su largo y desnivel en los estados finales, como REDLIN con
   aisladores rígidos). El estado inicial (EDS) siempre usa el vano regulador del tramo.
+* EDS por tramo: `eds_pct` de la estructura inicial del tramo (columna «EDS tramo (%)» de la
+  planilla) reemplaza a `tiro_inicial_pct` en ese tramo (estados, despejes y flechado). Vacío = el
+  del proyecto. Valor entre 0 y 100 % de rotura.
 * Hipótesis por altitud: una hipótesis puede repetirse con `altitud_min_m`/`altitud_max_m`
   distintos; cada tramo usa la de su cota media de terreno (como REDLIN).
 * La longitud de catenaria coincide por construcción (de ella se despeja el

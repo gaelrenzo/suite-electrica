@@ -159,10 +159,14 @@ Corregido a partir de esta prueba:
   «creep» sin curva: antes el creep no se aplicaba en silencio (flechas finales ~6 % menores en el
   ejemplo, despejes optimistas).
 
+- **EDS por tramo**: columna «EDS tramo (%)» en la planilla (y 4.º campo en «Estructuras en
+  progresivas…», `eds_pct` en el CSV): fija el templado del tramo de tensado que empieza en esa
+  estructura, como el templado por vano de REDLIN (14 % en los vanos de 864,5 y 715,11 m del ejemplo).
+  Vacío = EDS del proyecto. Llega a cálculo mecánico, flechado y guardado (prueba `eds_por_tramo`).
+
 Diferencias de función que siguen:
-- **EDS por vano**: REDLIN deja fijar el templado de cada vano (en el ejemplo, 14 % en los vanos de
-  864,5 y 715,11 m); la suite usa un EDS para todo el proyecto. Cambia flechas y vano peso (E-07 sale
-  con arrancamiento en la suite y no en REDLIN).
+- **EDS por vano dentro de un tramo**: REDLIN puede fijarlo vano a vano; la suite lo fija por tramo de
+  tensado (entre anclajes). Para un vano largo aislado basta con anclar sus extremos.
 - **Vano flojo** en la salida de una derivación (REDLIN no tensa el primer vano de 10,61 m).
 - Estado final con creep en vanos cortos: +3 a +8 % de tensión frente a REDLIN (causa no aislada).
 - Al abrir la app sin plantilla, el proyecto vacío trae tiro máximo 40 % y zona 19S (la plantilla

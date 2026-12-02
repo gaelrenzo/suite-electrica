@@ -244,11 +244,13 @@ pub struct FilaEstructura {
     pub armado: String,
     pub poste: String,
     pub retenidas: Option<f64>,
+    /// EDS (% rotura) del tramo que empieza aquí; `None` = el del proyecto.
+    pub eds_pct: Option<f64>,
 }
 
 impl FilaEstructura {
     pub fn en(s: f64) -> Self {
-        FilaEstructura { progresiva_m: s, tipo: String::new(), altura_amarre_m: None, armado: String::new(), poste: String::new(), retenidas: None }
+        FilaEstructura { progresiva_m: s, tipo: String::new(), altura_amarre_m: None, armado: String::new(), poste: String::new(), retenidas: None, eds_pct: None }
     }
 }
 
@@ -729,6 +731,7 @@ impl Documento {
                     altura_amarre: Some(e.altura_amarre_m.unwrap_or_else(|| cat.altura_amarre(&e.poste, &e.armado).unwrap_or(l.altura_amarre))),
                     armado: e.armado.clone(),
                     poste: e.poste.clone(),
+                    eds_pct: e.eds_pct,
                 });
             }
             Some(v)
@@ -864,6 +867,7 @@ impl Documento {
                 armado: e.armado.clone(),
                 poste: e.poste.clone(),
                 retenidas: if catalogos::lleva_retenida(e) { Some(catalogos::retenidas_defecto(r, e) as f64) } else { None },
+                eds_pct: self.estructuras.iter().find(|x| (x.progresiva_m - e.progresiva).abs() < 1e-3).and_then(|x| x.eds_pct),
             })
             .collect();
         if nuevas != self.estructuras {
@@ -953,7 +957,7 @@ impl Documento {
         }
     }
 
-    /// Reemplaza las estructuras por una lista `progresiva[;tipo[;armado]]` (una por línea; separador
+    /// Reemplaza las estructuras por una lista `progresiva[;tipo[;armado[;EDS % del tramo]]]` (una por línea; separador
     /// `;` o tabulación; progresiva en m o como `1+322.00`). Inicio, fin y vértices del eje se agregan
     /// si faltan. Devuelve cuántas quedaron.
     pub fn fijar_estructuras(&mut self, texto: &str) -> Result<usize, String> {
@@ -976,6 +980,9 @@ impl Documento {
             }
             if let Some(a) = c.get(2).filter(|a| !a.is_empty()) {
                 e.armado = a.to_string();
+            }
+            if let Some(x) = c.get(3).filter(|x| !x.is_empty()) {
+                e.eds_pct = Some(x.replace(',', ".").parse::<f64>().map_err(|_| format!("Línea {}: EDS inválido «{x}»", k + 1))?);
             }
             nuevas.push(e);
         }
@@ -1093,6 +1100,12 @@ impl Documento {
             "poste" => e.poste = v.into(),
             "altura_amarre_m" => e.altura_amarre_m = num(v)?,
             "retenidas" => e.retenidas = num(v)?,
+            "eds_pct" => {
+                e.eds_pct = num(v)?;
+                if e.eds_pct.is_some_and(|x| !(x > 0.0 && x < 100.0)) {
+                    return Err("El EDS del tramo va entre 0 y 100 % de rotura".into());
+                }
+            }
             otro => return Err(format!("Campo no editable: {otro}")),
         }
         if e != self.estructuras[i] {
@@ -1164,7 +1177,7 @@ impl Documento {
         }
         d.insert("estructuras".into(), Value::Array(self.estructuras.iter().map(|e| json!({
             "progresiva_m": e.progresiva_m, "tipo": e.tipo, "altura_amarre_m": opt(e.altura_amarre_m),
-            "armado": e.armado, "poste": e.poste, "retenidas": opt(e.retenidas),
+            "armado": e.armado, "poste": e.poste, "retenidas": opt(e.retenidas), "eds_pct": opt(e.eds_pct),
         })).collect()));
         let cats: Map<String, Value> = COLS_CATALOGO
             .iter()
@@ -1295,6 +1308,7 @@ impl Documento {
                             armado: s(e, "armado").trim().into(),
                             poste: s(e, "poste").trim().into(),
                             retenidas: f(e, "retenidas"),
+                            eds_pct: f(e, "eds_pct"),
                         })
                     })
                     .collect()
@@ -1449,6 +1463,7 @@ impl Documento {
                     armado: e.armado.clone(),
                     poste: e.poste.clone(),
                     retenidas: None,
+                    eds_pct: e.eds_pct,
                 })
                 .collect();
         }

@@ -57,7 +57,7 @@ herramientas comerciales que se usan en Perú, construida a partir de la normati
 | Comparador con PRESIO | [comparar-presio.exe](https://github.com/gaelrenzo/suite-electrica/releases/latest/download/comparar-presio.exe) | 1,4 MB |
 | Sumas de verificación | [SHA256SUMS.txt](https://github.com/gaelrenzo/suite-electrica/releases/latest/download/SHA256SUMS.txt) | — |
 
-Descargar y abrir: **no necesita instalación ni Python**. Versión de prueba 0.1.0 ·
+Descargar y abrir: **no necesita instalación ni Python**. Versión de prueba 0.2.5 ·
 [todas las versiones](https://github.com/gaelrenzo/suite-electrica/releases).
 
 > Windows puede mostrar el aviso de SmartScreen (ejecutable sin firmar):

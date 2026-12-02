@@ -26,7 +26,7 @@ pub fn tabla_flechado(r: &Resultado, p: &Proyecto, amplitud: f64, paso: f64) -> 
         let z = est[t.inicio..=t.fin].iter().map(|e| e.cota_terreno).sum::<f64>() / (t.fin - t.inicio + 1) as f64;
         let h0 = p.hip(&p.hip_inicial, Some(z))?;
         let w = carga_unitaria(c, &Hipotesis::nueva("templado", h0.temperatura, 0.0))?.vertical;
-        let s1 = p.tiro_inicial_pct / 100.0 * c.carga_rotura / c.seccion;
+        let s1 = t.eds_pct / 100.0 * c.carga_rotura / c.seccion;
         let unico = t.fin - t.inicio == 1;
         // np.arange(t0 − amplitud, t0 + amplitud + 1e-9, paso)
         let (ini, fin) = (h0.temperatura - amplitud, h0.temperatura + amplitud + 1e-9);
@@ -47,7 +47,7 @@ pub fn tabla_flechado(r: &Resultado, p: &Proyecto, amplitud: f64, paso: f64) -> 
                 vano_regulador: t.vano_regulador,
                 longitud: v.longitud,
                 desnivel: v.desnivel,
-                eds_pct: p.tiro_inicial_pct,
+                eds_pct: t.eds_pct,
                 valores,
             });
         }

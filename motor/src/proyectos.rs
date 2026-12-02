@@ -112,6 +112,7 @@ fn estructuras_csv(texto: &str) -> Result<Vec<EstructuraManual>, String> {
                 altura_amarre: t("altura_amarre_m").parse().ok(),
                 armado: t("armado"),
                 poste: t("poste"),
+                eds_pct: t("eds_pct").parse().ok(),
             })
         })
         .collect()

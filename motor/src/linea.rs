@@ -53,6 +53,9 @@ pub struct EstructuraManual {
     pub altura_amarre: Option<f64>,
     pub armado: String,
     pub poste: String,
+    /// EDS (% de rotura) del tramo de tensado que empieza en esta estructura (`None` = el del
+    /// proyecto), como el «templado» por vano de REDLIN (p. ej. menor en vanos largos).
+    pub eds_pct: Option<f64>,
 }
 
 /// Datos de entrada de una línea (SI).
@@ -315,6 +318,8 @@ pub struct Tramo {
     pub inicio: usize,
     pub fin: usize,
     pub vano_regulador: f64,
+    /// EDS inicial del tramo (% de rotura).
+    pub eds_pct: f64,
     pub estados: Vec<Estado>,
 }
 
@@ -372,13 +377,13 @@ pub type Estados = Vec<(String, f64, CargaUnitaria)>;
 
 /// H y cargas por hipótesis para un tramo (ver `_estados_tramo` en Python).
 pub fn estados_tramo(
-    p: &Proyecto, a_r: f64, desnivel: f64, z: Option<f64>, propio: Option<(f64, f64)>,
+    p: &Proyecto, a_r: f64, desnivel: f64, z: Option<f64>, propio: Option<(f64, f64)>, eds_pct: Option<f64>,
 ) -> Result<Estados, String> {
     let c = &p.conductor;
     let hips = p.hipotesis_en(z)?;
     let h1 = *hips.iter().find(|h| h.nombre == p.hip_inicial).ok_or("Falta la hipótesis inicial")?;
     let w1 = carga_unitaria(c, h1)?.resultante();
-    let sigma1 = p.tiro_inicial_pct / 100.0 * c.carga_rotura / c.seccion;
+    let sigma1 = eds_pct.unwrap_or(p.tiro_inicial_pct) / 100.0 * c.carga_rotura / c.seccion;
     let dt = if p.condicion_final == "creep" {
         deformacion_creep(c, sigma1, w1, h1.temperatura, a_r, desnivel)? / c.coef_dilatacion
     } else {
@@ -426,7 +431,7 @@ pub fn calcular(p: &Proyecto) -> Result<Resultado, String> {
         let mut prog = Vec::new();
         let mut av = Vec::new();
         for _ in 0..8 {
-            let h = buscar(&estados_tramo(p, a_r, 0.0, None, None)?, &hf.nombre).1;
+            let h = buscar(&estados_tramo(p, a_r, 0.0, None, None, None)?, &hf.nombre).1;
             let r = ubicar_automatico(
                 &p.perfil, &p.eje, p.altura_amarre, p.vano_maximo, p.vano_minimo, p.distancia_minima_terreno, h,
                 cu_f.resultante(), p.modelo, 1.0, cu_f.vertical / cu_f.resultante(),
@@ -459,19 +464,20 @@ pub fn calcular(p: &Proyecto) -> Result<Resultado, String> {
         let a_r = vano_regulador(&longitudes)?;
         let h_unico = if i1 - i0 == 1 { est[i1].cota_amarre() - est[i0].cota_amarre() } else { 0.0 };
         let z = est[i0..=i1].iter().map(|e| e.cota_terreno).sum::<f64>() / (i1 - i0 + 1) as f64;
+        let eds = p.estructuras_manual.as_ref().filter(|m| m.len() == n_est).and_then(|m| m[i0].eds_pct);
         let hs_v: Vec<Estados> = if p.vanos_independientes && i1 - i0 > 1 {
             (i0..i1)
                 .map(|i| {
                     let propio = (est[i + 1].progresiva - est[i].progresiva, est[i + 1].cota_amarre() - est[i].cota_amarre());
-                    estados_tramo(p, a_r, 0.0, Some(z), Some(propio))
+                    estados_tramo(p, a_r, 0.0, Some(z), Some(propio), eds)
                 })
                 .collect::<Result<_, _>>()?
         } else {
-            vec![estados_tramo(p, a_r, h_unico, Some(z), None)?; i1 - i0]
+            vec![estados_tramo(p, a_r, h_unico, Some(z), None, eds)?; i1 - i0]
         };
         let temps: HashMap<String, f64> =
             p.hipotesis_en(Some(z))?.iter().map(|h| (h.nombre.clone(), h.temperatura)).collect();
-        let mut t = Tramo { inicio: i0, fin: i1, vano_regulador: a_r, estados: Vec::new() };
+        let mut t = Tramo { inicio: i0, fin: i1, vano_regulador: a_r, eds_pct: eds.unwrap_or(p.tiro_inicial_pct), estados: Vec::new() };
         for (nombre, _, cu) in &hs_v[0] {
             let mut mejor = (f64::NEG_INFINITY, 0.0);
             for (i, hv) in (i0..i1).zip(&hs_v) {

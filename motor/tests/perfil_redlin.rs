@@ -63,3 +63,32 @@ fn creep_sin_curva_avisa() {
     let c = doc.calcular().unwrap();
     assert!(!c.resultado.avisos.iter().any(|a| a.contains("sin curva de creep")));
 }
+
+#[test]
+fn eds_por_tramo() {
+    let mut doc = Documento::abrir(&archivo("documento_irregular.sel")).unwrap();
+    doc.calcular().unwrap();
+    let m = doc.estructuras.len() / 2;
+    doc.cambiar_estructura(m, "tipo", "ANCLAJE").unwrap();
+    let c0 = doc.calcular().unwrap();
+    let t = &c0.resultado.tramos;
+    assert!(t.len() >= 2, "el ejemplo tiene varios tramos");
+    let eds = doc.linea.tiro_inicial_pct;
+    // EDS 12 % en el segundo tramo (el que empieza en su estructura inicial)
+    let i0 = t[1].inicio;
+    doc.cambiar_estructura(i0, "eds_pct", "12").unwrap();
+    let c = doc.calcular().unwrap();
+    let r = &c.resultado;
+    let rot = doc.conductor.carga_rotura;
+    let h_ini = |k: usize| r.tramos[k].estado(&doc.linea.hip_inicial).unwrap().h;
+    assert_eq!(r.tramos[1].eds_pct, 12.0);
+    assert!((h_ini(1) - 0.12 * rot).abs() < 1e-6, "H inicial del tramo 2 = 12 % rotura");
+    assert_eq!(r.tramos[0].eds_pct, eds);
+    assert!((h_ini(0) - eds / 100.0 * rot).abs() < 1e-6, "los demás tramos con el EDS del proyecto");
+    // flechado y guardado
+    assert!(c.flechado.iter().any(|f| f.eds_pct == 12.0));
+    assert!(doc.cambiar_estructura(i0, "eds_pct", "150").is_err());
+    let ruta = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("eds_tramo.sel");
+    doc.guardar(Some(&ruta)).unwrap();
+    assert_eq!(Documento::abrir(&ruta).unwrap().estructuras[i0].eds_pct, Some(12.0));
+}

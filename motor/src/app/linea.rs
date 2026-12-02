@@ -541,8 +541,8 @@ fn planilla(app: &mut App, ui: &mut egui::Ui) {
     let mut cambio: Option<(usize, &'static str, String)> = None;
     let mut seleccion = app.linea.seleccion;
     egui::ScrollArea::both().id_salt("planilla").auto_shrink([false, false]).show(ui, |ui| {
-        egui::Grid::new("planilla_g").striped(true).num_columns(11).show(ui, |ui| {
-            for t in ["Código", "Progresiva", "Tipo (vacío = auto)", "Tipo calculado", "Deflexión (°)", "Armado", "Poste", "Altura amarre (m)", "Retenidas", "Cota terreno", ""] {
+        egui::Grid::new("planilla_g").striped(true).num_columns(12).show(ui, |ui| {
+            for t in ["Código", "Progresiva", "Tipo (vacío = auto)", "Tipo calculado", "Deflexión (°)", "Armado", "Poste", "Altura amarre (m)", "Retenidas", "EDS tramo (%)", "Cota terreno", ""] {
                 ui.label(egui::RichText::new(t).strong());
             }
             ui.end_row();
@@ -581,11 +581,21 @@ fn planilla(app: &mut App, ui: &mut egui::Ui) {
                         }
                     });
                 }
-                for (campo, v) in [("altura_amarre_m", e.altura_amarre_m), ("retenidas", e.retenidas)] {
-                    let mut t = v.map(|x| x.to_string()).unwrap_or_default();
-                    let r = ui.add(egui::TextEdit::singleline(&mut t).desired_width(60.0).hint_text("auto"));
-                    if r.lost_focus() && t != v.map(|x| x.to_string()).unwrap_or_default() {
-                        cambio = Some((i, campo, t));
+                for (campo, v) in [("altura_amarre_m", e.altura_amarre_m), ("retenidas", e.retenidas), ("eds_pct", e.eds_pct)] {
+                    // el texto en edición se guarda entre cuadros (si no, se pierde lo que se escribe)
+                    let id = egui::Id::unique(("celda", campo, i));
+                    let actual = v.map(|x| x.to_string()).unwrap_or_default();
+                    let mut t = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| actual.clone());
+                    let pista = if campo == "eds_pct" { "proyecto" } else { "auto" };
+                    let r = ui.add(egui::TextEdit::singleline(&mut t).desired_width(60.0).hint_text(pista));
+                    if r.changed() {
+                        ui.data_mut(|d| d.insert_temp(id, t.clone()));
+                    }
+                    if r.lost_focus() {
+                        ui.data_mut(|d| d.remove::<String>(id));
+                        if t != actual {
+                            cambio = Some((i, campo, t));
+                        }
                     }
                 }
                 ui.label(rr.map(|x| format!("{:.2}", x.cota_terreno)).unwrap_or_default());
@@ -617,7 +627,7 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                     poner(app, r, "Ubicación automática");
                 }
                 if ui.button("Estructuras en progresivas…").on_hover_text("Pegar una lista progresiva[;tipo[;armado]] (p. ej. desde la planilla de REDLIN)").clicked() {
-                    let t: String = app.doc.estructuras.iter().map(|e| format!("{:.2};{};{}\n", e.progresiva_m, e.tipo, e.armado)).collect();
+                    let t: String = app.doc.estructuras.iter().map(|e| format!("{:.2};{};{};{}\n", e.progresiva_m, e.tipo, e.armado, e.eds_pct.map(|x| x.to_string()).unwrap_or_default())).collect();
                     ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("lista_estructuras"), Some(t)));
                 }
                 if ui.button("Estructuras mínimas").on_hover_text("Solo inicio, fin y vértices del eje").clicked() {
@@ -850,7 +860,7 @@ fn ventana_lista_estructuras(app: &mut App, ctx: &egui::Context) {
     let mut abierto = true;
     let mut aplicar = false;
     egui::Window::new("Estructuras en progresivas").open(&mut abierto).default_width(420.0).show(ctx, |ui| {
-        ui.label(egui::RichText::new("Una estructura por línea: progresiva[;tipo[;armado]] (m o 1+322.00; tipo FIN, ANCLAJE, ANGULO o SUSPENSION; vacío = automático). Inicio, fin y vértices se agregan si faltan. Ctrl+Z deshace.").small());
+        ui.label(egui::RichText::new("Una estructura por línea: progresiva[;tipo[;armado[;EDS]]] (m o 1+322.00; tipo FIN, ANCLAJE, ANGULO o SUSPENSION; vacío = automático; EDS en % de rotura del tramo que empieza ahí, vacío = el del proyecto). Inicio, fin y vértices se agregan si faltan. Ctrl+Z deshace.").small());
         egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
             ui.add(egui::TextEdit::multiline(&mut t).desired_rows(14).code_editor().desired_width(f32::INFINITY));
         });
