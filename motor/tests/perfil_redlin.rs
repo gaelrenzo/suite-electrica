@@ -92,3 +92,9 @@ fn eds_por_tramo() {
     doc.guardar(Some(&ruta)).unwrap();
     assert_eq!(Documento::abrir(&ruta).unwrap().estructuras[i0].eds_pct, Some(12.0));
 }
+
+#[test]
+fn proyecto_nuevo_usa_tiro_maximo_de_la_plantilla() {
+    // DGE/MEM-DEP 501 §4.3.2 en data/plantillas/proyecto.json (antes salía 40 %)
+    assert_eq!(Documento::nuevo().linea.tiro_maximo_pct, 60.0);
+}

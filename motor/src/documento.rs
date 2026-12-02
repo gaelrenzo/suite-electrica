@@ -416,7 +416,8 @@ impl Documento {
             puntos: Vec::new(),
             eje: None,
             topo: ParamTopo::default(),
-            linea: ParamLinea::default(),
+            // tiro máximo con fuente en la plantilla (DGE/MEM-DEP 501 §4.3.2), no el 40 % genérico
+            linea: ParamLinea { tiro_maximo_pct: pl["tiro_maximo_pct_rotura"].as_f64().unwrap_or(40.0), ..ParamLinea::default() },
             conductor,
             hipotesis,
             fuentes,
