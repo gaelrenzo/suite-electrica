@@ -1,6 +1,7 @@
 # Suite Eléctrica frente a ESOLUTIONS: comparación para mejorar
 
-Comparación función por función con REDLIN 2023, REDCAD 2023, PRESIO 2023 y TOPOMAGIC 2020,
+Comparación función por función con REDLIN 2023, REDCAD 2023, PRESIO 2023 y TOPOMAGIC 2020
+(lo usado en proyectos reales y lo que falta portar: `FUNCIONES_USADAS_EN_PROYECTOS.md`),
 tomada de sus manuales de usuario (índices y capítulos citados) y de las validaciones numéricas
 hechas con sus ejemplos (detalle en `PLAN_RUST.md`). Estado al 17/11/2026, versión `v0.2.4`.
 
