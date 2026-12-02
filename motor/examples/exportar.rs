@@ -1,0 +1,116 @@
+//! Exportación sin interfaz: abre un proyecto `.sel`, calcula la línea y escribe las mismas salidas
+//! que los botones «Exportar» de TopoCraft y LineCraft.
+//!
+//! cargo run --release --example exportar -- <proyecto.sel> <carpeta> [--perfil RLT.xls|.tpg] [--estructuras lista.txt]
+//!
+//! `--perfil` importa el perfil (como «Importar perfil (RLT/TPG)…»); `--estructuras` fija las estructuras
+//! con una lista `progresiva[;tipo[;armado[;EDS[;poste[;altura_amarre_m]]]]]` (como «Estructuras en progresivas…»). El proyecto
+//! y se asignan los armados vacíos y los postes (como «Asignar armados y postes»). El proyecto
+//! resultante se guarda en `<carpeta>/proyecto.sel`.
+use std::path::PathBuf;
+
+use suite_motor::documento::Documento;
+use suite_motor::{dxf, kml, pdf, salidas};
+
+fn main() {
+    if let Err(e) = correr() {
+        eprintln!("Error: {e}");
+        std::process::exit(1);
+    }
+}
+
+fn correr() -> Result<(), String> {
+    let a: Vec<String> = std::env::args().skip(1).collect();
+    let opcion = |n: &str| a.iter().position(|x| x == n).and_then(|i| a.get(i + 1)).map(PathBuf::from);
+    let (Some(sel), Some(dir)) = (a.first().map(PathBuf::from), a.get(1).map(PathBuf::from)) else {
+        return Err("uso: exportar <proyecto.sel> <carpeta> [--perfil archivo] [--estructuras lista.txt]".into());
+    };
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut doc = Documento::abrir(&sel)?;
+    if let Some(p) = opcion("--perfil") {
+        doc.importar_perfil(&p, None)?;
+    }
+    if let Some(l) = opcion("--estructuras") {
+        let n = doc.fijar_estructuras(&std::fs::read_to_string(&l).map_err(|e| e.to_string())?)?;
+        println!("estructuras fijadas: {n}");
+        // campos 5 y 6 opcionales de la lista: poste y altura de amarre (m), para respetar un diseño dado
+        for linea in std::fs::read_to_string(&l).map_err(|e| e.to_string())?.lines().filter(|x| !x.trim_start().starts_with('#')) {
+            let c: Vec<&str> = linea.split(|ch| ch == ';' || ch == '\t').map(str::trim).collect();
+            let Some(s) = c.first().and_then(|x| x.replace(',', ".").parse::<f64>().ok()) else { continue };
+            let Some(i) = doc.estructuras.iter().position(|e| (e.progresiva_m - s).abs() < 1e-2) else { continue };
+            for (k, campo) in [(4, "poste"), (5, "altura_amarre_m")] {
+                if let Some(v) = c.get(k).filter(|v| !v.is_empty()) {
+                    doc.cambiar_estructura(i, campo, v)?;
+                }
+            }
+        }
+        doc.asignar_catalogos(true)?; // armados vacíos y postes (por MRN), como el botón de la app
+    }
+    let c = match doc.calcular() {
+        Ok(c) => c,
+        Err(e) => {
+            // diagnóstico: tramos del perfil sin cota (fuera del TIN)
+            if let Some(p) = doc.topografia().ok().and_then(|t| t.perfil.clone()) {
+                let nan: Vec<f64> = (0..p.progresiva.len()).filter(|&i| p.cota[i].is_nan()).map(|i| p.progresiva[i]).collect();
+                if let (Some(a), Some(b)) = (nan.first(), nan.last()) {
+                    eprintln!("perfil sin cota en {} estaciones, de {a:.2} a {b:.2} m (largo {:.2} m)", nan.len(), p.longitud());
+                }
+            }
+            return Err(e);
+        }
+    };
+    let (r, p) = (&c.resultado, &c.proyecto);
+    let caj = |titulo: &str, lamina: &str, nota: &str| dxf::Cajetin {
+        proyecto: doc.nombre.clone(),
+        titulo: titulo.into(),
+        autor: doc.autor.clone(),
+        lamina: lamina.into(),
+        nota: nota.into(),
+    };
+    let mut out: Vec<PathBuf> = Vec::new();
+    let mut d = dxf::construir_perfil_linea(r, p, 10.0);
+    dxf::aplicar_lamina(&mut d, &caj("PERFIL LONGITUDINAL Y UBICACIÓN DE ESTRUCTURAS", "PP-01", "EXAG. V 10x"), None)?;
+    out.push(d.guardar(&dir.join("perfil_linea.dxf"))?);
+    out.push(salidas::escribir_excel(&dir.join("planilla_estructuras.xlsx"), &salidas::tablas_linea(r, p, &c.extras()))?);
+    out.push(pdf::memoria_pdf(&dir.join("memoria_calculo.pdf"), r, p, &c.extras())?);
+    let est: Vec<(String, f64, String)> = r.estructuras.iter().map(|e| (e.codigo(), e.progresiva, e.armado.clone())).collect();
+    let (eq, mayor, eje) = (doc.topo.equidistancia, doc.topo.mayor_cada, doc.eje.clone());
+    let (nombre, zona) = (doc.nombre.clone(), doc.zona_utm.clone());
+    let c_plano = caj("PLANO TOPOGRÁFICO Y TRAZO DE LA LÍNEA", "PT-01", "");
+    let t = doc.topografia()?;
+    let mut d = dxf::construir_plano_topo(&t.puntos, Some(&t.tin), &t.curvas, eq, mayor, eje.as_deref(), 1.0);
+    if let Some(e) = &eje {
+        // estructuras sobre el trazo en planta
+        d.capa("ESTRUCTURAS", 1);
+        for (n, s, _) in &est {
+            let q = suite_motor::geo::punto_en_progresiva(e, *s);
+            d.circulo("ESTRUCTURAS", q, 4.0);
+            d.texto("ESTRUCTURAS", [q[0] + 6.0, q[1] + 6.0], 8.0, 0.0, n);
+        }
+    }
+    dxf::aplicar_lamina(&mut d, &c_plano, None)?;
+    out.push(d.guardar(&dir.join("plano_planta.dxf"))?);
+    if let Some(pf) = &t.perfil {
+        out.push(kml::escribir_tpg(&dir.join("perfil_redlin.tpg"), pf)?);
+    }
+    if let Some(e) = &eje {
+        let mut k = kml::Kml::nuevo(&nombre, &zona);
+        k.linea("Eje", e, "ff0000ff", 3.0)?;
+        for (n, s, arm) in &est {
+            k.punto(n, suite_motor::geo::punto_en_progresiva(e, *s), arm)?;
+        }
+        out.push(k.guardar(&dir.join("linea.kml"))?);
+    }
+    out.push(doc.guardar(Some(&dir.join("proyecto.sel")))?);
+    println!("{} estructuras, {} tramos, cumple: {}", r.estructuras.len(), r.tramos.len(), c.cumple());
+    for a in c.alertas.iter().take(15) {
+        println!("  alerta: {a:?}");
+    }
+    for s in &r.avisos {
+        println!("  aviso: {s}");
+    }
+    for o in &out {
+        println!("{}", o.display());
+    }
+    Ok(())
+}

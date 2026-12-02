@@ -579,6 +579,24 @@ impl Documento {
             }
         }
         let n = p.progresiva.len();
+        // una sección 1 m más allá de cada extremo, con la cota del extremo: si no, el inicio y el fin
+        // quedan sobre el borde del TIN y el redondeo los deja sin cota («fuera del modelo de terreno»)
+        for (i, s, signo) in [(0, 0.0, -1.0), (n - 1, largo, 1.0)] {
+            let a = crate::geo::punto_en_progresiva(&eje, (s - 0.5).max(0.0));
+            let b = crate::geo::punto_en_progresiva(&eje, (s + 0.5).min(largo));
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+            let (tx, ty) = ((b[0] - a[0]) / l, (b[1] - a[1]) / l);
+            let c = crate::geo::punto_en_progresiva(&eje, s);
+            for (k, d) in [(0, 0.0), (1, 1.0), (2, -1.0)] {
+                pts.push(Punto {
+                    punto: format!("P{}{}X", i + 1, ["", "I", "D"][k]),
+                    este: c[0] + signo * tx - d * ty,
+                    norte: c[1] + signo * ty + d * tx,
+                    cota: p.cota[i],
+                    descripcion: "PERFIL".into(),
+                });
+            }
+        }
         self.puntos = pts;
         self.eje = Some(eje);
         self.estructuras.clear();

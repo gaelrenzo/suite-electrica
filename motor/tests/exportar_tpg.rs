@@ -23,3 +23,13 @@ fn tpg_ida_y_vuelta() {
     let [x, y] = eje[2];
     assert!((x - 50.0).abs() < 1e-6 && (y - 100.0).abs() < 1e-6, "{eje:?}");
 }
+
+#[test]
+fn perfil_importado_tiene_cota_en_los_extremos() {
+    // RLT real (final de una línea): el fin quedaba sobre el borde del TIN y salía sin cota
+    let ruta = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/archivos/perfil_fin_borde.xls");
+    let mut doc = suite_motor::documento::Documento::nuevo();
+    doc.importar_perfil(&ruta, None).unwrap();
+    let pf = doc.topografia().unwrap().perfil.clone().unwrap();
+    assert!(pf.cota.iter().all(|z| z.is_finite()), "perfil sin NaN, extremos incluidos");
+}
