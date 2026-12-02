@@ -45,3 +45,21 @@ no se verifica. Código de salida 3 si hay alertas.
 * Sin autodiseño de la red ni selección automática de conductor/transformador.
 * Plantilla de conductores con valores **EJEMPLO** (r = ρ/S); reemplazar por la
   tabla K de la norma DGE o la ficha del fabricante.
+
+## Por implementar: red BT sobre rutas dadas (de un proyecto rural real)
+
+`autodistribuir` une postes en línea recta. En campo el proyectista dibuja las **rutas** (calles o caminos, KML) y
+la red debe seguirlas. Algoritmo validado en un proyecto (43 viviendas, 3 circuitos), para portar a `red.rs`:
+
+1. Grafo de rutas: uniones en T (extremo a < 3 m de otra ruta → vértice insertado en ella).
+2. Árbol desde la SED (BFS); la BT no baja por el tramo que solo es de MT.
+3. Postes en los vértices; vivienda al poste más cercano si está a ≤ acometida larga (RD 023 lám. 008, 30 m);
+   si no, poste en su proyección sobre la ruta y, si la vivienda está a > 30 m de la ruta, extensión de red
+   hasta dejarla a 15 m (lám. 007).
+4. Postes intermedios donde el vano supera el máximo; en el tramo compartido con la MT, los postes de la MT.
+5. Poda de ramas sin carga; fusión de postes a < 12 m si no deja vanos > máximo ni acometidas > 30 m.
+6. Circuitos = salidas de la SED; armados RD 023 por topología: E3 extremo, E5 derivación, E6 ángulo > 30°,
+   E2 cambio de sección, E1 resto (retenida si > 10°); E'n en poste de MT.
+7. Fases de usuarios monofásicos por momento eléctrico (de la carga más lejana a la más cercana) y caída
+   fase-neutro con corriente de neutro fasorial.
+Prueba prevista: rutas en T con viviendas a ambos lados; todas a ≤ 30 m, vanos ≤ máximo, árbol conexo.
