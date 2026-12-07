@@ -44,6 +44,8 @@ pub struct EstadoRed {
     arrastre: Option<usize>,
     mover_con_raton: bool,
     fondo: Vec<Vec<[f64; 2]>>,
+    /// Lotes de `lotes.csv` (nombre, poste, este/norte): acometidas dibujadas.
+    lotes: Vec<(String, String, [f64; 2])>,
     ver_topo: bool,
     ver_simbolos: bool,
     capas: Capas,
@@ -75,6 +77,7 @@ impl Default for EstadoRed {
             arrastre: None,
             mover_con_raton: true,
             fondo: Vec::new(),
+            lotes: Vec::new(),
             ver_topo: true,
             ver_simbolos: true,
             capas: Capas::default(),
@@ -131,6 +134,7 @@ impl EstadoRed {
             _ => ruta,
         };
         let r = red::cargar(ruta)?;
+        self.lotes = red::leer_lotes(ruta)?;
         self.conductor_nuevo = r.conductores.first().map(|c| c.formacion.clone()).unwrap_or_default();
         self.red = Some(r);
         self.ruta = Some(ruta.to_path_buf());
@@ -421,6 +425,7 @@ fn barra(app: &mut App, ui: &mut egui::Ui) {
             ui.checkbox(&mut c.fondo, "Fondo DXF");
             ui.checkbox(&mut st.ver_topo, "Topografía (curvas y puntos)");
             ui.separator();
+            ui.checkbox(&mut c.acometidas, "Acometidas y lotes (lotes.csv)");
             ui.checkbox(&mut c.vanos, "Longitud de vanos");
             ui.checkbox(&mut c.etiquetas, "Nombres y %ΔV de postes");
             ui.separator();
@@ -504,6 +509,21 @@ fn plano(app: &mut App, ui: &mut egui::Ui, alto: f32) {
                 pu.line(Line::new(if k == 0 { "Curvas de nivel" } else { "" }, PlotPoints::from(c.clone())).color(egui::Color32::from_rgb(150, 110, 60)).width(0.5));
             }
             pu.points(Points::new("", puntos.clone()).radius(1.0).color(egui::Color32::from_gray(120)));
+        }
+        // acometidas: lote → su poste (sigue al poste si se mueve)
+        let c_aco = egui::Color32::from_rgb(120, 200, 120);
+        let mut lotes_xy = Vec::new();
+        for (k, (nombre, poste, xy)) in st.lotes.iter().enumerate().filter(|_| capas.acometidas) {
+            lotes_xy.push(*xy);
+            if let Some(p) = nodos.iter().find(|x| &x.nodo == poste).and_then(pos) {
+                pu.line(Line::new(if k == 0 { "Acometida" } else { "" }, PlotPoints::from(vec![p, *xy])).color(c_aco).width(1.0).style(egui_plot::LineStyle::dashed_dense()));
+            }
+            if capas.etiquetas {
+                pu.text(Text::new("", PlotPoint::new(xy[0], xy[1]), egui::RichText::new(nombre).small()).anchor(egui::Align2::LEFT_TOP).color(c_aco));
+            }
+        }
+        if !lotes_xy.is_empty() {
+            pu.points(Points::new("Lote", lotes_xy).shape(MarkerShape::Square).radius(3.0).filled(true).color(c_aco));
         }
         // tramos
         for n in &nodos {
@@ -957,6 +977,7 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
 #[derive(Clone, Copy)]
 struct Capas {
     fondo: bool,
+    acometidas: bool,
     vanos: bool,
     etiquetas: bool,
     retenidas: bool,
@@ -966,7 +987,7 @@ struct Capas {
 
 impl Default for Capas {
     fn default() -> Self {
-        Capas { fondo: true, vanos: true, etiquetas: true, retenidas: true, alumbrado: true, tipos: true }
+        Capas { fondo: true, acometidas: true, vanos: true, etiquetas: true, retenidas: true, alumbrado: true, tipos: true }
     }
 }
 

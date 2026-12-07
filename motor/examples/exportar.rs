@@ -2,6 +2,7 @@
 //! que los botones «Exportar» de TopoCraft y LineCraft.
 //!
 //! cargo run --release --example exportar -- <proyecto.sel> <carpeta> [--perfil RLT.xls|.tpg] [--estructuras lista.txt] [--puntos-planta nube.csv]
+//! cargo run --release --example exportar -- <red.json> <carpeta>   (GridCraft: caida_tension.xlsx y .csv, como «Exportar…»)
 //!
 //! `--perfil` importa el perfil (como «Importar perfil (RLT/TPG)…»); `--estructuras` fija las estructuras
 //! con una lista `progresiva[;tipo[;armado[;EDS[;poste[;altura_amarre_m]]]]]` (como «Estructuras en progresivas…»). El proyecto
@@ -26,6 +27,9 @@ fn correr() -> Result<(), String> {
         return Err("uso: exportar <proyecto.sel> <carpeta> [--perfil archivo] [--estructuras lista.txt]".into());
     };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    if sel.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
+        return exportar_red(&sel, &dir);
+    }
     let mut doc = Documento::abrir(&sel)?;
     if let Some(p) = opcion("--perfil") {
         doc.importar_perfil(&p, None)?;
@@ -128,6 +132,28 @@ fn correr() -> Result<(), String> {
     }
     for o in &out {
         println!("{}", o.display());
+    }
+    Ok(())
+}
+
+/// Red BT (red.json): mismo cálculo que GridCraft; tablas en Excel y los tramos en CSV, resumen por pantalla.
+fn exportar_red(ruta: &std::path::Path, dir: &std::path::Path) -> Result<(), String> {
+    let rd = suite_motor::red::cargar(ruta)?;
+    let r = suite_motor::red::calcular(&rd)?;
+    salidas::escribir_excel(&dir.join("caida_tension.xlsx"), &salidas::tablas_red_con_metrado(&rd, &r))?;
+    let mut w = csv::Writer::from_path(dir.join("caida_tension.csv")).map_err(|e| e.to_string())?;
+    w.write_record(["nodo", "padre", "formacion", "longitud_m", "p_acum_kw", "i_a", "dv_tramo_v", "dv_pct"]).map_err(|e| e.to_string())?;
+    for t in &r.tramos {
+        let f = |x: f64| x.to_string();
+        w.write_record([t.nodo.clone(), t.padre.clone(), t.formacion.clone(), f(t.longitud_m), f(t.p_acum_kw), f(t.i_a), f(t.dv_tramo_v), f(t.dv_pct)])
+            .map_err(|e| e.to_string())?;
+    }
+    w.flush().map_err(|e| e.to_string())?;
+    for (k, v) in &r.resumen {
+        println!("{k}: {v}");
+    }
+    for a in &r.alertas {
+        println!("ALERTA: {a:?}");
     }
     Ok(())
 }

@@ -210,6 +210,13 @@ resultados de referencia. Si un cambio los altera a propósito, se explica aquí
   cumplen dan una alerta `DISTANCIA_SEGURIDAD` y se dibujan en rojo en el perfil; hoja «Cruces» en
   la planilla y el Excel. La suite no trae distancias propias: el usuario cita la tabla del CNE que
   aplique (sin fuente → aviso PENDIENTE_REVISION). Prueba: `tests/cruces.rs`.
+- **Acometidas en GridCraft:** `lotes.csv` opcional junto al `red.json` (columnas `lote,nodo,este,norte`);
+  la capa «Acometidas y lotes» dibuja cada lote y su acometida al poste (sigue al poste si se mueve).
+  Solo dibujo: el cálculo sigue con la columna `lotes` de `nodos.csv`. `red::leer_lotes`, prueba
+  `tests/red_lotes.rs`.
+- **Red sin interfaz:** `cargo run --release --example exportar -- red.json carpeta` escribe
+  `caida_tension.xlsx` y `caida_tension.csv` (tramos) y muestra el resumen; es el cálculo de la app
+  (con fases por tramo, la corriente usa la tensión del extremo emisor, como REDCAD; Python no lo hace).
 - **Interfaz:**
   - Archivo → Abrir reciente (8 últimos `.sel`, redes y presupuestos; lista en
     `%APPDATA%\SuiteElectrica\recientes.txt`) y Guardar todo. Abrir acepta también JSON (red o

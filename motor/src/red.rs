@@ -608,6 +608,22 @@ pub(crate) fn fuentes_json(cfg: &serde_json::Value) -> HashMap<String, String> {
 }
 
 /// Lee una red `.json` (parámetros + `nodos` y `conductores` CSV con rutas relativas).
+/// Lotes (viviendas) con coordenadas, de `lotes.csv` junto al `red.json` (columnas `lote,nodo,este,norte`):
+/// solo para dibujar la acometida de cada lote a su poste. Sin archivo, lista vacía.
+pub fn leer_lotes(red_json: &std::path::Path) -> Result<Vec<(String, String, [f64; 2])>, String> {
+    let r = red_json.with_file_name("lotes.csv");
+    let Ok(t) = std::fs::read_to_string(&r) else { return Ok(Vec::new()) };
+    let n = |f: &std::collections::BTreeMap<String, String>, k: &str| f.get(k).and_then(|s| s.replace(',', ".").parse::<f64>().ok());
+    leer_csv(&t)?
+        .iter()
+        .enumerate()
+        .map(|(i, f)| match (f.get("nodo"), n(f, "este"), n(f, "norte")) {
+            (Some(nodo), Some(e), Some(no)) => Ok((f.get("lote").filter(|x| !x.is_empty()).cloned().unwrap_or_else(|| format!("L{}", i + 1)), nodo.clone(), [e, no])),
+            _ => Err(format!("{}: fila {} sin nodo, este o norte", r.display(), i + 2)),
+        })
+        .collect()
+}
+
 pub fn cargar(ruta: &std::path::Path) -> Result<Red, String> {
     let bytes = std::fs::read(ruta).map_err(|e| format!("{}: {e}", ruta.display()))?;
     if crate::esolutions::es_redcad(&bytes) {
