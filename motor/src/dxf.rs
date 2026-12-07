@@ -388,6 +388,42 @@ pub fn construir_plano_red(red: &Red, r: &ResultadoRed, alto_texto: f64) -> Resu
     Ok(Some(d))
 }
 
+/// Plano de la red con la presentación de REDCAD: conductores por circuito en las capas
+/// `R_CONDUCTOR_CIRCUITO1..4` (colores `COLORES_CIRCUITO`), rótulo de formación y longitud, etiqueta de
+/// nodo con %ΔV, y la simbología de `simbologia_red`. No dibuja puntos de nodo genéricos (el poste es el
+/// círculo de `R_POSTE_S`). `u` es el tamaño del símbolo en m. Devuelve `None` si falta alguna coordenada.
+pub fn construir_plano_red_redcad(red: &Red, r: &ResultadoRed, u: f64, lotes: &[(String, String, [f64; 2])]) -> Result<Option<Dxf>, String> {
+    use crate::red::{circuitos, COLORES_CIRCUITO};
+    if red.nodos.iter().any(|n| n.este.is_none() || n.norte.is_none()) {
+        return Ok(None);
+    }
+    let xy = |nodo: &str| red.nodos.iter().find(|n| n.nodo == nodo).and_then(|n| Some([n.este?, n.norte?])).ok_or(format!("nodo {nodo} sin coordenadas"));
+    let circ = circuitos(red);
+    let mut d = Dxf::nuevo();
+    for (k, col) in COLORES_CIRCUITO.iter().enumerate() {
+        d.capa(&format!("R_CONDUCTOR_CIRCUITO{}", k + 1), *col as i32);
+    }
+    for (c, col) in [("R_TEXT_CONDUCTOR", 130), ("R_TEXT", 130)] {
+        d.capa(c, col);
+    }
+    for t in &r.tramos {
+        let (a, b) = (xy(&t.padre)?, xy(&t.nodo)?);
+        let k = circ.get(&t.nodo).copied().unwrap_or(0) % 4;
+        d.linea(&format!("R_CONDUCTOR_CIRCUITO{}", k + 1), a, b);
+        d.texto("R_TEXT_CONDUCTOR", [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0], u * 0.6, 0.0, &format!("{} {:.0}m", t.formacion, t.longitud_m));
+    }
+    for n in &red.nodos {
+        let p = xy(&n.nodo)?;
+        let txt = match r.tramos.iter().find(|t| t.nodo == n.nodo) {
+            Some(t) => format!("{} ({:.2}%)", n.nodo, t.dv_pct),
+            None => n.nodo.clone(),
+        };
+        d.texto("R_TEXT", [p[0] + u * 0.7, p[1] + u * 0.7], u * 0.7, 0.0, &txt);
+    }
+    simbologia_red(&mut d, red, u, lotes);
+    Ok(Some(d))
+}
+
 /// Agrega al plano de la red la simbología con la convención de REDCAD (`red::trazos_redcad`, capas
 /// `R_*` con sus colores): poste, SED, retenidas, puesta a tierra, pastoral y luminaria, fin de circuito,
 /// acometidas (si se dan `lotes`), el tipo de poste y una leyenda bajo el dibujo (capa R_LEYENDA). `u` es

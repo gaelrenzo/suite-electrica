@@ -141,9 +141,8 @@ fn exportar_red(ruta: &std::path::Path, dir: &std::path::Path) -> Result<(), Str
     let rd = suite_motor::red::cargar(ruta)?;
     let r = suite_motor::red::calcular(&rd)?;
     salidas::escribir_excel(&dir.join("caida_tension.xlsx"), &salidas::tablas_red_con_metrado(&rd, &r))?;
-    // plano en planta con la simbología de REDCAD y las acometidas (lotes.csv), como «Exportar…»
-    if let Some(mut d) = dxf::construir_plano_red(&rd, &r, 2.0)? {
-        dxf::simbologia_red(&mut d, &rd, 2.0, &suite_motor::red::leer_lotes(ruta)?);
+    // plano en planta estilo REDCAD (conductores por circuito, simbología y acometidas), como «Exportar…»
+    if let Some(d) = dxf::construir_plano_red_redcad(&rd, &r, 2.0, &suite_motor::red::leer_lotes(ruta)?)? {
         d.guardar(&dir.join("plano_red.dxf"))?;
     }
     let mut w = csv::Writer::from_path(dir.join("caida_tension.csv")).map_err(|e| e.to_string())?;
