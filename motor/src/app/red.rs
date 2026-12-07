@@ -254,23 +254,25 @@ pub fn importar_redcad(origen: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
     let cond_csv = std::fs::read_to_string(carpeta.join("conductores_bt.csv")).map_err(|e| e.to_string())?;
     let (_, conductores) = red::leer_tablas("nodo,padre\nA,\n", &cond_csv)?;
     let conductor = conductores.first().map(|c| c.formacion.clone()).ok_or("catálogo de conductores vacío")?;
-    let redes = es::redes_bt(&rc.tramos);
-    if let Some(c) = es::conductores_csv(&rc, &redes.concat(), &nombre) {
+    let redes = es::redes_bt(&rc.tramos, &rc.seds);
+    let todos: Vec<es::TramoRedcad> = redes.iter().flat_map(|r| r.1.iter().cloned()).collect();
+    if let Some(c) = es::conductores_csv(&rc, &todos, &nombre) {
         escribir("conductores_bt.csv", &c)?;
     }
     let plantilla = std::fs::read_to_string(&json).map_err(|e| e.to_string())?;
-    for (k, tramos) in redes.iter().enumerate() {
+    for (k, (sed, tramos)) in redes.iter().enumerate() {
         let suf = if k == 0 { String::new() } else { format!("_SED{}", k + 1) };
         let csv = es::nodos_csv(&rc, tramos, &conductor)?;
         escribir(&format!("nodos{suf}.csv"), &csv)?;
         let mut cfg: serde_json::Value = serde_json::from_str(&plantilla).map_err(|e| e.to_string())?;
-        cfg["nombre"] = if redes.len() == 1 { stem.clone() } else { format!("{stem} - SED {} de {}", k + 1, redes.len()) }.into();
-        cfg["nodos"] = format!("nodos{suf}.csv").into();
-        cfg["fuentes"]["conductores"] = format!(
-            "PENDIENTE: importado de REDCAD ({nombre}): {} Verificar sistema, tensión, calificación por lote y factores (no se importan).",
-            csv.lines().next().unwrap_or_default().trim_start_matches("# Importado de REDCAD: "),
-        )
+        cfg["nombre"] = match sed {
+            _ if redes.len() == 1 => stem.clone(),
+            Some(i) => format!("{stem} - S.E. N° {:02}", i + 1),
+            None => format!("{stem} - red {} de {}", k + 1, redes.len()),
+        }
         .into();
+        cfg["nodos"] = format!("nodos{suf}.csv").into();
+        es::configurar(&mut cfg, &rc, *sed, &nombre, csv.lines().next().unwrap_or_default());
         escribir(&format!("red{suf}.json"), &serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?)?;
     }
     Ok(json)

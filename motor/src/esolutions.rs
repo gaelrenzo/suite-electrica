@@ -9,11 +9,14 @@
 //! * Le sigue la tabla de tramos: `i32 m` y `m` registros de 43 bytes `[i32 id, i32 desde (padre),
 //!   i32 hasta (hijo), f64 longitud (m), …, +20 i32 conductor (índice desde 1; 0 = sin BT), …,
 //!   +33 u8 red (0 MT, 1 MT+BT, 2 BT)]`.
+//! * Entre los tramos y los suministros: alimentadores y subestaciones (nodo y transformador, índice
+//!   desde 1 en el catálogo de transformadores de la cabecera).
 //! * Después: suministros (lotes y cargas especiales), retenidas (24 B) y luminarias (32 B), cada
 //!   lista con `i32 n` y registros que empiezan con el nodo.
+//! * Parámetros de cálculo en la cabecera (`f64` en posiciones fijas).
 //!
 //! La posición de las tablas cambia con la cabecera, así que se buscan y se aceptan solo si las
-//! referencias a nodos son válidas. Armados, sistema y parámetros de cálculo aún no se leen.
+//! referencias a nodos son válidas. Los armados aún no se leen.
 
 use std::collections::HashMap;
 
@@ -37,7 +40,7 @@ pub struct TramoRedcad {
     pub longitud_m: f64,
     /// Índice (desde 1) en el catálogo de conductores; 0 = sin conductor BT.
     pub conductor: i32,
-    /// 0 = MT, 1 = MT y BT compartida, 2 = BT.
+    /// 2 = BT (0 y 1: MT).
     pub red: u8,
 }
 
@@ -60,6 +63,26 @@ pub struct CargaRedcad {
     pub lamparas: u32,
 }
 
+/// Transformador del catálogo del proyecto (`kv_bt`: tensión fase-fase del secundario).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrafoRedcad {
+    pub nombre: String,
+    pub kva: f64,
+    pub fases: i32,
+    pub kv_bt: f64,
+}
+
+/// Parámetros de cálculo del proyecto (cabecera).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ParametrosRedcad {
+    pub calificacion_kw_lote: f64,
+    pub kw_lampara: f64,
+    pub fs_sp: f64,
+    pub fp_sp: f64,
+    pub fp_ap: f64,
+    pub factor_carga: f64,
+}
+
 #[derive(Clone, Debug)]
 pub struct Redcad {
     pub nodos: Vec<NodoRedcad>,
@@ -67,6 +90,9 @@ pub struct Redcad {
     pub catalogo: Vec<ConductorRedcad>,
     /// `None` si no se hallaron las listas de suministros y luminarias.
     pub cargas: Option<HashMap<i32, CargaRedcad>>,
+    /// Subestaciones `(nodo, transformador)` en el orden de REDCAD (S.E. N° 01, 02…).
+    pub seds: Vec<(i32, Option<TrafoRedcad>)>,
+    pub parametros: Option<ParametrosRedcad>,
 }
 
 /// ¿Es un proyecto binario de REDCAD? (cabecera `RC03…`).
@@ -193,7 +219,8 @@ fn suministros_en(b: &[u8], o: usize, existe: &dyn Fn(i32) -> bool, x: usize, y:
     Some((out, p))
 }
 
-fn cargas_en(b: &[u8], desde: usize, nodos: &[NodoRedcad]) -> Option<HashMap<i32, CargaRedcad>> {
+/// Cargas por nodo e inicio de la lista de suministros.
+fn cargas_en(b: &[u8], desde: usize, nodos: &[NodoRedcad]) -> Option<(HashMap<i32, CargaRedcad>, usize)> {
     let existe = |id: i32| nodos.binary_search_by_key(&id, |x| x.id).is_ok();
     let capas: &[(usize, usize)] = match &b[..6] {
         b"RC0300" => &[(17, 41)],
@@ -202,18 +229,18 @@ fn cargas_en(b: &[u8], desde: usize, nodos: &[NodoRedcad]) -> Option<HashMap<i32
     };
     // ponytail: se elige la cadena con más suministros (listas vacías dan falsos positivos);
     // si una versión nueva rompe esto, leer la cabecera del bloque en vez de buscar.
-    let mut mejor: Option<(Vec<(i32, f64)>, Vec<i32>)> = None;
+    let mut mejor: Option<(Vec<(i32, f64)>, Vec<i32>, usize)> = None;
     for &(x, y) in capas {
         for o in desde..b.len().saturating_sub(4) {
             let Some((s, p)) = suministros_en(b, o, &existe, x, y) else { continue };
             let Some((_, p)) = lista_en(b, p, &existe, 24) else { continue };
             let Some((lum, _)) = lista_en(b, p, &existe, 32) else { continue };
             if mejor.as_ref().is_none_or(|m| s.len() > m.0.len()) {
-                mejor = Some((s, lum));
+                mejor = Some((s, lum, o));
             }
         }
     }
-    let (sum, lum) = mejor?;
+    let (sum, lum, ini) = mejor?;
     let mut c: HashMap<i32, CargaRedcad> = HashMap::new();
     for (nodo, kw) in sum {
         let e = c.entry(nodo).or_default();
@@ -222,7 +249,92 @@ fn cargas_en(b: &[u8], desde: usize, nodos: &[NodoRedcad]) -> Option<HashMap<i32
     for nodo in lum {
         c.entry(nodo).or_default().lamparas += 1;
     }
-    Some(c)
+    Some((c, ini))
+}
+
+/// Como `str.isprintable()` de Python para Latin-1.
+fn imprimible(s: &str) -> bool {
+    s.chars().all(|c| c >= ' ' && !('\u{7f}'..='\u{a0}').contains(&c) && c != '\u{ad}')
+}
+
+/// Catálogo de transformadores: `i32 n` y entradas `[cadena nombre, i32, f64 kVA, i32 fases, i32, i32,
+/// f64 kV MT, f64 kV BT, f64, 3 cadenas]`.
+fn transformadores_en(b: &[u8], o: usize) -> Option<Vec<TrafoRedcad>> {
+    let n = i32_en(b, o)?;
+    if !(1..=1000).contains(&n) {
+        return None;
+    }
+    let (mut p, mut out) = (o + 4, Vec::new());
+    for _ in 0..n {
+        let (nombre, q) = cadena(b, p)?;
+        if nombre.is_empty() || !imprimible(&nombre) || q + 48 > b.len() {
+            return None;
+        }
+        let (kva, fases, kv_mt, kv_bt) = (f64_en(b, q + 4)?, i32_en(b, q + 12)?, f64_en(b, q + 24)?, f64_en(b, q + 32)?);
+        if !(kva > 0.0 && kva < 1e5 && (1..=3).contains(&fases) && kv_mt > 0.0 && kv_mt < 1000.0 && kv_bt > 0.0 && kv_bt < 100.0) {
+            return None;
+        }
+        p = q + 48;
+        for _ in 0..3 {
+            p = cadena(b, p)?.1;
+        }
+        out.push(TrafoRedcad { nombre, kva, fases, kv_bt });
+    }
+    Some(out)
+}
+
+/// Lista de subestaciones en `o`: `([(nodo, transformador desde 1)], fin)`. Registro: i32 nodo, i32 n.º,
+/// u8, i32 circuitos y por cada uno `[i32, i32 k, k × i32]`, i32 m y m × `[i32, f64]`, f64,
+/// i32 transformador, 2 f64.
+fn seds_en(b: &[u8], o: usize, existe: &dyn Fn(i32) -> bool, ntr: usize) -> Option<(Vec<(i32, usize)>, usize)> {
+    let n = i32_en(b, o)?;
+    if !(1..=1000).contains(&n) {
+        return None;
+    }
+    let (mut p, mut out) = (o + 4, Vec::new());
+    for _ in 0..n {
+        let (nodo, nc) = (i32_en(b, p)?, i32_en(b, p + 9)?);
+        if !existe(nodo) || !(0..=50).contains(&nc) {
+            return None;
+        }
+        p += 13;
+        for _ in 0..nc {
+            let k = i32_en(b, p + 4)?;
+            if !(0..=50).contains(&k) {
+                return None;
+            }
+            p += 8 + 4 * k as usize;
+        }
+        let m = i32_en(b, p)?;
+        if !(0..=200).contains(&m) {
+            return None;
+        }
+        p += 4 + 12 * m as usize;
+        let tr = i32_en(b, p + 8)?;
+        if tr < 1 || tr as usize > ntr {
+            return None;
+        }
+        out.push((nodo, tr as usize));
+        p += 28;
+    }
+    Some((out, p))
+}
+
+/// Parámetros de la cabecera (`f64` en +27, +35, +44, +68, +76, +92), si son razonables.
+fn parametros_en(b: &[u8]) -> Option<ParametrosRedcad> {
+    let v = |o| f64_en(b, o).filter(|_| b.len() >= 100);
+    let p = ParametrosRedcad {
+        calificacion_kw_lote: v(27)?,
+        kw_lampara: v(35)?,
+        fs_sp: v(44)?,
+        fp_sp: v(68)?,
+        fp_ap: v(76)?,
+        factor_carga: v(92)?,
+    };
+    let en = |x: f64, a: f64, z: f64| x > a && x <= z;
+    (p.calificacion_kw_lote > 0.0 && p.calificacion_kw_lote < 20.0 && (0.0..1.0).contains(&p.kw_lampara)
+        && en(p.fs_sp, 0.0, 1.0) && en(p.fp_sp, 0.0, 1.0) && en(p.fp_ap, 0.0, 1.0) && (0.0..=1.0).contains(&p.factor_carga))
+        .then_some(p)
 }
 
 /// Nodos, tramos, catálogo de conductores y cargas de un `.red` de REDCAD.
@@ -234,8 +346,15 @@ pub fn leer_redcad(b: &[u8]) -> Result<Redcad, String> {
         if let Some((nodos, fin)) = nodos_en(b, o) {
             if let Some(tramos) = tramos_en(b, fin, &nodos) {
                 let catalogo = (6..o.saturating_sub(4)).find_map(|p| catalogo_en(b, p)).unwrap_or_default();
-                let cargas = cargas_en(b, fin + 4 + tramos.len() * TRAMO, &nodos);
-                return Ok(Redcad { nodos, tramos, catalogo, cargas });
+                let fin_t = fin + 4 + tramos.len() * TRAMO;
+                let (cargas, ini) = cargas_en(b, fin_t, &nodos).map_or((None, None), |(c, i)| (Some(c), Some(i)));
+                let trafos = (6..o.saturating_sub(4)).find_map(|p| transformadores_en(b, p)).unwrap_or_default();
+                let existe = |id: i32| nodos.binary_search_by_key(&id, |x| x.id).is_ok();
+                let ntr = if trafos.is_empty() { 10_000 } else { trafos.len() };
+                // la lista de subestaciones termina donde empiezan los suministros
+                let seds = ini.and_then(|ini| (fin_t..ini).find_map(|q| seds_en(b, q, &existe, ntr).filter(|r| r.1 == ini)))
+                    .map_or(Vec::new(), |(v, _)| v.into_iter().map(|(n, i)| (n, trafos.get(i - 1).cloned())).collect());
+                return Ok(Redcad { nodos, tramos, catalogo, cargas, seds, parametros: parametros_en(b) });
             }
         }
     }
@@ -243,10 +362,34 @@ pub fn leer_redcad(b: &[u8]) -> Result<Redcad, String> {
         String::from_utf8_lossy(&b[..6.min(b.len())])))
 }
 
-/// Tramos de cada red BT (una por subestación), en el orden del archivo. Un tramo es BT si tiene
-/// conductor BT y no es solo MT; si el archivo no lo indica en ningún tramo, todo es una sola red.
-pub fn redes_bt(tramos: &[TramoRedcad]) -> Vec<Vec<TramoRedcad>> {
-    let mut bt: Vec<&TramoRedcad> = tramos.iter().filter(|t| t.conductor > 0 && t.red >= 1).collect();
+/// Los mismos tramos con `desde → hasta` saliendo de `raiz` (la subestación).
+fn orientar(tramos: &[TramoRedcad], raiz: i32) -> Vec<TramoRedcad> {
+    let mut vecinos: HashMap<i32, Vec<i32>> = HashMap::new();
+    for t in tramos {
+        vecinos.entry(t.desde).or_default().push(t.hasta);
+        vecinos.entry(t.hasta).or_default().push(t.desde);
+    }
+    let (mut padre, mut cola) = (HashMap::from([(raiz, raiz)]), vec![raiz]);
+    let mut i = 0;
+    while let Some(&n) = cola.get(i) {
+        for &v in vecinos.get(&n).into_iter().flatten() {
+            if !padre.contains_key(&v) {
+                padre.insert(v, n);
+                cola.push(v);
+            }
+        }
+        i += 1;
+    }
+    tramos.iter().map(|t| {
+        if padre.get(&t.hasta) == Some(&t.desde) { t.clone() } else { TramoRedcad { desde: t.hasta, hasta: t.desde, ..t.clone() } }
+    }).collect()
+}
+
+/// `[(n.º de SED desde 0, tramos)]`: una red BT por subestación, en el orden de `seds` y con los tramos
+/// orientados desde ella; luego las redes sin subestación conocida, en el orden del archivo. Un tramo
+/// es BT si tiene conductor BT y marca de red 2; si ningún tramo lo indica, todo es una sola red.
+pub fn redes_bt(tramos: &[TramoRedcad], seds: &[(i32, Option<TrafoRedcad>)]) -> Vec<(Option<usize>, Vec<TramoRedcad>)> {
+    let mut bt: Vec<&TramoRedcad> = tramos.iter().filter(|t| t.conductor > 0 && t.red == 2).collect();
     if bt.is_empty() {
         bt = tramos.iter().collect();
     }
@@ -266,7 +409,41 @@ pub fn redes_bt(tramos: &[TramoRedcad]) -> Vec<Vec<TramoRedcad>> {
         }
         grupos.entry(r).or_default().push(t.clone());
     }
-    orden.into_iter().map(|r| grupos.remove(&r).unwrap()).collect()
+    let mut redes: Vec<Vec<TramoRedcad>> = orden.into_iter().map(|r| grupos.remove(&r).unwrap()).collect();
+    let mut out = Vec::new();
+    for (i, (nodo, _)) in seds.iter().enumerate() {
+        if let Some(k) = redes.iter().position(|r| r.iter().any(|t| t.desde == *nodo || t.hasta == *nodo)) {
+            out.push((Some(i), orientar(&redes.remove(k), *nodo)));
+        }
+    }
+    out.extend(redes.into_iter().map(|r| (None, r)));
+    out
+}
+
+/// `red.json` de una red importada: plantilla `cfg` + parámetros del proyecto y de su subestación
+/// (`sed`). `primera_fila`: comentario inicial de su `nodos.csv`.
+pub fn configurar(cfg: &mut serde_json::Value, r: &Redcad, sed: Option<usize>, origen: &str, primera_fila: &str) {
+    let detalle = primera_fila.trim_start_matches("# Importado de REDCAD: ");
+    let pendiente = if primera_fila.contains("PENDIENTE") { "PENDIENTE: " } else { "" };
+    cfg["fuentes"]["conductores"] = format!("{pendiente}importado de REDCAD ({origen}): {detalle}").into();
+    if let Some(p) = r.parametros {
+        for (k, v) in [("calificacion_kw_lote", p.calificacion_kw_lote), ("fs_sp", p.fs_sp), ("fp_sp", p.fp_sp), ("fs_ce", 1.0),
+            ("kw_lampara", p.kw_lampara), ("fs_ap", 1.0), ("fp_ap", p.fp_ap), ("factor_carga", p.factor_carga)] {
+            cfg[k] = v.into();
+        }
+        for k in ["calificacion_kw_lote", "fs_sp"] {
+            cfg["fuentes"][k] = format!("REDCAD {origen} (valor del proyecto; verificar contra la norma DGE)").into();
+        }
+    }
+    if let Some(t) = sed.and_then(|i| r.seds.get(i)).and_then(|s| s.1.as_ref()) {
+        let v = t.kv_bt * 1000.0;
+        let vfn = if t.fases == 3 { v / 3f64.sqrt() } else { v / 2.0 }; // 3ø: V/√3; 1ø y 2ø (440/220 V): V/2
+        for (k, x) in [("tension_V", v), ("tension_fn_V", vfn), ("tension_ap_V", vfn), ("transformador_kva", t.kva)] {
+            cfg[k] = x.into();
+        }
+        cfg["sistema"] = "3F".into();
+        cfg["fuentes"]["transformador"] = format!("REDCAD {origen}: {}", t.nombre).into();
+    }
 }
 
 /// Campo CSV: entre comillas si lleva coma o comillas.

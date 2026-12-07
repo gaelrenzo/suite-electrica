@@ -56,6 +56,8 @@ class Red:
     fp_ap: float = 1.0
     tension_ap_V: float | None = None
     """Tensión del circuito de AP (por defecto la fase-neutro: V/√3 en 3φ)."""
+    tension_fn_V: float | None = None
+    """Fase-neutro de los tramos de 1 fase (220 V en 440/220 V). Solo la usa el motor Rust."""
     caida_max_pct: float = 0.0
     """0 = no verificar."""
     perdidas_max_pct: float = 0.0

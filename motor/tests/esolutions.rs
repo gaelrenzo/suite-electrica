@@ -89,7 +89,7 @@ fn rc0300_sin_etiquetas() {
     assert_eq!((r.tramos[1].desde, r.tramos[1].hasta), (2, 4));
     assert!((r.tramos[0].longitud_m - 100.0).abs() < 1e-9);
     assert!(r.catalogo.is_empty() && r.cargas.is_none());
-    let redes = redes_bt(&r.tramos); // sin marcas MT/BT: una sola red
+    let redes: Vec<_> = redes_bt(&r.tramos, &r.seds).into_iter().map(|x| x.1).collect(); // sin marcas MT/BT: una sola red
     assert_eq!(redes.len(), 1);
     let csv = nodos_csv(&r, &redes[0], "3x35+16/25").unwrap();
     assert!(csv.contains("conductores PENDIENTE; cargas PENDIENTE"), "{csv}");
@@ -110,19 +110,20 @@ fn rc0303_con_etiquetas() {
     assert!(csv.contains("\n16,15,30.00,C,"), "{csv}");
 }
 
-/// MT 1→2→5; SED A en 2 con BT 2→3→4 (3 compartido); SED B en 5 con BT 5→6. Conductores del
+/// MT 1→2→5; SED A en 2 con BT 2→3→4; SED B en 5 con BT 6→5 (se reorienta desde la SED). Conductores del
 /// catálogo (uno con coma en el nombre), lotes, una carga especial y luminarias.
 #[test]
 fn catalogo_cargas_y_subestaciones() {
     for v in [b"RC0300", b"RC0303"] {
         let b = sintetico(v, &[("1x16/25", 1.91, 3.53, 0.0, 1), ("NYY 2x2,5", 7.4, 15.1, 0.0, 2), ("3x16+1x16/25", 1.91, 3.553, 3.535, 3)],
             &[(1, "RP", 0.0, 0.0), (2, "", 0.0, 100.0), (3, "", 0.0, 140.0), (4, "", 30.0, 140.0), (5, "", 500.0, 100.0), (6, "", 540.0, 100.0)],
-            &[(1, 1, 2, 0, 0), (2, 2, 3, 3, 1), (3, 3, 4, 2, 2), (4, 2, 5, 1, 0), (5, 5, 6, 1, 2)],
+            &[(1, 1, 2, 0, 0), (2, 2, 3, 3, 2), (3, 3, 4, 2, 2), (4, 2, 5, 1, 1), (5, 6, 5, 1, 2)],
             &[(3, 0.0, ""), (3, 0.0, ""), (4, 1.5, "Carga Especial 3ø"), (4, 0.0, ""), (6, 0.0, "")], &[3, 6]);
         let r = leer_redcad(&b).unwrap();
         assert_eq!(r.catalogo.len(), 3);
-        let redes = redes_bt(&r.tramos);
-        assert_eq!(redes.iter().map(|t| t.len()).collect::<Vec<_>>(), [2, 1]); // la MT queda fuera
+        let redes: Vec<_> = redes_bt(&r.tramos, &[(5, None), (2, None)]).into_iter().map(|x| x.1).collect();
+        assert_eq!(redes.iter().map(|t| t.len()).collect::<Vec<_>>(), [1, 2]); // la MT (red 0 y 1) queda fuera
+        let redes = [redes[1].clone(), redes[0].clone()];
         let a = nodos_csv(&r, &redes[0], "X").unwrap();
         assert!(a.starts_with("# Importado de REDCAD: geometría y topología; conductores del proyecto; cargas del proyecto.\n"), "{a}");
         assert!(a.contains("\n2,,,,0,0,0,"), "{a}");
@@ -166,7 +167,7 @@ fn ejemplos_instalados_de_redcad() {
                 let ok = t.iter().filter(|s| { let (a, b) = (xy(s.desde), xy(s.hasta)); ((b.0 - a.0).hypot(b.1 - a.1) - s.longitud_m).abs() < 0.01 }).count();
                 assert!(ok * 100 >= t.len() * 95, "{}: {ok}/{}", p.display(), t.len());
                 assert!(!r.catalogo.is_empty() && r.cargas.is_some(), "{}", p.display());
-                let redes = redes_bt(t);
+                let redes: Vec<_> = redes_bt(t, &r.seds).into_iter().map(|x| x.1).collect();
                 for red in &redes {
                     assert!(!nodos_csv(&r, red, "C").unwrap().contains("PENDIENTE"), "{}", p.display());
                 }
@@ -179,7 +180,11 @@ fn ejemplos_instalados_de_redcad() {
                         ids.dedup();
                         ids.iter().filter_map(|i| c.get(i)).fold((0, 0.0), |a, k| (a.0 + k.lotes, a.1 + k.kw_ce))
                     }).collect();
-                    assert_eq!(tot, [(22, 12.5), (17, 3.5), (11, 0.0), (23, 9.5)]);
+                    assert_eq!(tot, [(22, 12.5), (17, 3.5), (23, 9.5), (11, 0.0)]); // S.E. N° 01 a 04
+                    let kva: Vec<f64> = r.seds.iter().map(|s| s.1.as_ref().unwrap().kva).collect();
+                    assert_eq!(kva, [25.0, 10.0, 15.0, 5.0]); // sin reporte que los traiga: índice desde 1 (ver docs)
+                    let p = r.parametros.unwrap();
+                    assert_eq!((p.calificacion_kw_lote, p.fs_sp, p.kw_lampara, p.factor_carga), (0.4, 0.5, 0.06, 0.3));
                 }
                 vistos += 1;
             }

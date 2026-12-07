@@ -96,7 +96,9 @@ def cmd_nuevo(args: argparse.Namespace) -> int:
 def cmd_importar(args: argparse.Namespace) -> int:
     from suite_electrica.gridcraft.redcad import importar
     destino = importar(args.archivo, args.carpeta)
-    print(f"Red importada: {destino}\nRevise conductores y cargas (PENDIENTE) en {destino.parent / 'nodos.csv'} y ejecute:\n"
+    redes = sorted(destino.parent.glob("red*.json"), key=lambda f: (len(f.name), f.name))
+    print(f"Red importada ({len(redes)} subestación(es)): {', '.join(f.name for f in redes)}\n"
+          f"Revise los avisos PENDIENTE y los parámetros del proyecto en {destino.parent} y ejecute:\n"
           f"  gridcraft calcular \"{destino}\" --out \"{destino.parent / 'salidas'}\"")
     return 0
 
@@ -112,7 +114,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     n = sub.add_parser("nuevo", help="crear carpeta con plantillas")
     n.add_argument("carpeta")
     n.set_defaults(func=cmd_nuevo)
-    i = sub.add_parser("importar", help="importar un .red de REDCAD (red BT por subestación con conductores y cargas)")
+    i = sub.add_parser("importar", help="importar un .red de REDCAD (red BT por subestación con conductores, cargas, transformador y parámetros)")
     i.add_argument("archivo")
     i.add_argument("--carpeta", help="destino (por defecto <nombre>_gridcraft junto al .red)")
     i.set_defaults(func=cmd_importar)

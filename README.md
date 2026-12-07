@@ -186,8 +186,9 @@ Lo que falta para estar a la par de la suite comercial, según sus manuales de u
 - [x] Rehacer (Ctrl+Y)
 - [x] Capas
 - [x] Metrado de varias redes juntas (PresuCraft, rubro RS)
-- [x] Abrir proyectos `.red` de REDCAD: red BT por subestación con coordenadas, conductores y cargas
-- [ ] Leer del `.red` armados, sistema y parámetros de cálculo
+- [x] Abrir proyectos `.red` de REDCAD: red BT por subestación con coordenadas, conductores, cargas,
+  transformador, tensión y parámetros de cálculo (misma M.D. y caída de tensión que REDCAD)
+- [ ] Leer del `.red` los armados y la MT
 
 **PresuCraft**
 - [x] Presupuesto, APU y fórmula polinómica (igual a PRESIO)
@@ -206,8 +207,10 @@ del fabricante) antes de firmar una memoria.
 Los `.red` de REDCAD, sí: ábrelos en GridCraft («Abrir red…» o `suite-electrica archivo.red`) o
 con `gridcraft importar archivo.red`. En una carpeta nueva queda una red por subestación, sin la
 MT, con coordenadas, conductor de cada tramo (con su R y K del proyecto), lotes, cargas especiales
-y luminarias. Sistema, tensión, calificación por lote y armados aún no se importan: revísalos en
-`red.json`. `.len` y `.top` todavía no; de esos programas se lee
+y luminarias; tensión y kVA del transformador de cada subestación; calificación por lote,
+factor de simultaneidad, kW por lámpara y factor de carga del proyecto. En `RedUrbanoRural.red`
+la M.D. de las 4 subestaciones sale igual a la de REDCAD y la caída máxima difiere en menos de
+0,12 puntos. Los armados aún no se importan. `.len` y `.top` todavía no; de esos programas se lee
 lo que exportan (Excel RLT, TPG, DXF, KML). Detalle: [`docs/FORMATO_ESOLUTIONS.md`](docs/FORMATO_ESOLUTIONS.md).
 
 **¿Funciona en Linux o macOS?**
