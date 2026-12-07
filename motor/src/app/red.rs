@@ -236,28 +236,43 @@ fn crear(carpeta: &Path, mt: bool) -> Result<PathBuf, String> {
 }
 
 /// Importa un `.red` de REDCAD a la carpeta `<nombre>_gridcraft` junto al original (que no se
-/// toca) y devuelve su `red.json`. Si la carpeta ya tiene `red.json` se abre esa, sin reimportar,
-/// para no perder lo editado.
+/// toca) y devuelve su `red.json`. Con varias subestaciones, la 2.ª en adelante van en
+/// `red_SED<k>.json` + `nodos_SED<k>.csv`. Si la carpeta ya tiene `red.json` se abre esa, sin
+/// reimportar, para no perder lo editado.
 pub fn importar_redcad(origen: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
+    use suite_motor::esolutions as es;
+    let nombre = origen.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let stem = origen.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "red".into());
     let carpeta = origen.with_file_name(format!("{stem}_gridcraft"));
     let json = carpeta.join("red.json");
     if json.exists() {
         return Ok(json);
     }
-    let (nodos, tramos) = suite_motor::esolutions::leer_redcad(bytes)?;
+    let rc = es::leer_redcad(bytes)?;
     crear(&carpeta, false)?;
+    let escribir = |n: &str, t: &str| std::fs::write(carpeta.join(n), t).map_err(|e| e.to_string());
     let cond_csv = std::fs::read_to_string(carpeta.join("conductores_bt.csv")).map_err(|e| e.to_string())?;
     let (_, conductores) = red::leer_tablas("nodo,padre\nA,\n", &cond_csv)?;
     let conductor = conductores.first().map(|c| c.formacion.clone()).ok_or("catálogo de conductores vacío")?;
-    let csv = suite_motor::esolutions::nodos_csv(&nodos, &tramos, &conductor)?;
-    std::fs::write(carpeta.join("nodos.csv"), csv).map_err(|e| e.to_string())?;
-    let mut cfg: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&json).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
-    cfg["nombre"] = stem.clone().into();
-    cfg["fuentes"]["conductores"] =
-        format!("PENDIENTE: importado de REDCAD ({stem}.red) sin conductores ni cargas; todos los tramos con {conductor}").into();
-    std::fs::write(&json, serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let redes = es::redes_bt(&rc.tramos);
+    if let Some(c) = es::conductores_csv(&rc, &redes.concat(), &nombre) {
+        escribir("conductores_bt.csv", &c)?;
+    }
+    let plantilla = std::fs::read_to_string(&json).map_err(|e| e.to_string())?;
+    for (k, tramos) in redes.iter().enumerate() {
+        let suf = if k == 0 { String::new() } else { format!("_SED{}", k + 1) };
+        let csv = es::nodos_csv(&rc, tramos, &conductor)?;
+        escribir(&format!("nodos{suf}.csv"), &csv)?;
+        let mut cfg: serde_json::Value = serde_json::from_str(&plantilla).map_err(|e| e.to_string())?;
+        cfg["nombre"] = if redes.len() == 1 { stem.clone() } else { format!("{stem} - SED {} de {}", k + 1, redes.len()) }.into();
+        cfg["nodos"] = format!("nodos{suf}.csv").into();
+        cfg["fuentes"]["conductores"] = format!(
+            "PENDIENTE: importado de REDCAD ({nombre}): {} Verificar sistema, tensión, calificación por lote y factores (no se importan).",
+            csv.lines().next().unwrap_or_default().trim_start_matches("# Importado de REDCAD: "),
+        )
+        .into();
+        escribir(&format!("red{suf}.json"), &serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?)?;
+    }
     Ok(json)
 }
 

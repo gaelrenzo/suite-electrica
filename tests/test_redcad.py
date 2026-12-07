@@ -1,4 +1,5 @@
-"""Importar .red de REDCAD: archivos sintéticos (RC0300/RC0303) y, si existen, los ejemplos instalados."""
+"""Importar .red de REDCAD: archivos sintéticos (RC0300/RC0303, catálogo, cargas y dos subestaciones) y,
+si existen, los ejemplos instalados."""
 
 import math
 import struct
@@ -8,39 +9,81 @@ import pytest
 
 from suite_electrica.gridcraft import cli
 from suite_electrica.gridcraft.red import calcular, cargar
-from suite_electrica.gridcraft.redcad import leer, nodos_csv
+from suite_electrica.gridcraft.redcad import conductores_csv, leer, nodos_csv, redes_bt
 
 
-def sintetico(version: bytes, nodos, tramos) -> bytes:
+def _cad(s: str) -> bytes:
+    return bytes([len(s.encode())]) + s.encode()
+
+
+def sintetico(version: bytes, nodos, tramos, catalogo=(), suministros=(), luminarias=()) -> bytes:
+    """Igual que ``sintetico`` de ``motor/tests/esolutions.rs``. tramos: ``(id, desde, hasta, conductor, red)``."""
     b = bytearray(version + bytes([0x2C, 1, 0, 0, 0xFA, 0, 0, 0]))
+    if catalogo:
+        b += struct.pack("<i", len(catalogo))
+        for nombre, r, k, k_ap, fases in catalogo:
+            b += _cad(nombre) + _cad("a") + struct.pack("<i4di", 0, r, r, k, k_ap, fases) + bytes(28)
+            b += _cad(f"Conductor {nombre}")
     b += struct.pack("<i", len(nodos))
     for nid, etq, e, n in nodos:
-        b += struct.pack("<iB", nid, len(etq)) + etq.encode()
-        b += struct.pack("<iB3d", 0x12, ord("M"), e, n, 0.0).ljust(116, b"\0")
+        b += struct.pack("<i", nid) + _cad(etq) + struct.pack("<iB3d", 0x12, ord("M"), e, n, 0.0).ljust(116, b"\0")
     pos = {x[0]: (x[2], x[3]) for x in nodos}
     b += struct.pack("<i", len(tramos))
-    for tid, a, c in tramos:
-        b += struct.pack("<3id", tid, a, c, math.dist(pos[a], pos[c])).ljust(43, b"\0")
+    for tid, a, c, cond, red in tramos:
+        r = bytearray(struct.pack("<3idi", tid, a, c, math.dist(pos[a], pos[c]), cond).ljust(43, b"\0"))
+        r[28], r[33] = 1, red
+        b += r
+    if suministros:
+        x, y = (17, 41) if version == b"RC0300" else (14, 49)
+        b += bytes(20) + struct.pack("<i", len(suministros))
+        for nodo, kw, nombre in suministros:
+            b += struct.pack("<i2d", nodo, 0.5, kw) + b"\1" * x + struct.pack("<d", 12.0) + _cad(nombre) + bytes(y)
+        b += struct.pack("<ii", 0, len(luminarias)) + b"".join(struct.pack("<i", n) + bytes(28) for n in luminarias)
     return bytes(b + b"\0" * 64)
 
 
 RC0300 = sintetico(b"RC0300", [(1, "", 767390.0, 8453746.0), (2, "", 767390.0, 8453846.0),
-                               (4, "", 767490.0, 8453846.0)], [(1, 1, 2), (2, 2, 4)])
+                               (4, "", 767490.0, 8453846.0)], [(1, 1, 2, 0, 0), (2, 2, 4, 0, 0)])
 
 
 def test_rc0300_ids_no_correlativos():
-    n, t = leer(RC0300)
-    assert [x[0] for x in n] == [1, 2, 4]
+    n, t, cat, car = leer(RC0300)
+    assert [x[0] for x in n] == [1, 2, 4] and cat == [] and car is None
     assert t[1][1:3] == (2, 4) and t[0][3] == pytest.approx(100.0)
+    assert len(redes_bt(t)) == 1  # sin marcas MT/BT: una sola red
     csv = nodos_csv(n, t, "3x35+16/25")
+    assert "conductores PENDIENTE; cargas PENDIENTE" in csv
     assert "\n1,,,,0,0,0,767390.000,8453746.000\n" in csv
     assert "\n4,2,100.00,3x35+16/25,0,0,0," in csv
 
 
 def test_rc0303_etiquetas_repetidas_usan_numero():
-    b = sintetico(b"RC0303", [(14, "SED", 0, 0), (15, "P1", 80, 0), (16, "P1", 80, 30)], [(23, 14, 15), (24, 15, 16)])
-    csv = nodos_csv(*leer(b), "C")
+    b = sintetico(b"RC0303", [(14, "SED", 0, 0), (15, "P1", 80, 0), (16, "P1", 80, 30)],
+                  [(23, 14, 15, 0, 0), (24, 15, 16, 0, 0)])
+    n, t, _, _ = leer(b)
+    csv = nodos_csv(n, t, "C")
     assert "\nSED,,," in csv and "\n15,SED,80.00,C," in csv and "\n16,15,30.00,C," in csv
+
+
+@pytest.mark.parametrize("version", [b"RC0300", b"RC0303"])
+def test_catalogo_cargas_y_subestaciones(version):
+    """MT 1→2→5; SED A en 2 con BT 2→3→4 (3 compartido); SED B en 5 con BT 5→6."""
+    b = sintetico(version, [(1, "RP", 0, 0), (2, "", 0, 100), (3, "", 0, 140), (4, "", 30, 140), (5, "", 500, 100),
+                            (6, "", 540, 100)],
+                  [(1, 1, 2, 0, 0), (2, 2, 3, 3, 1), (3, 3, 4, 2, 2), (4, 2, 5, 1, 0), (5, 5, 6, 1, 2)],
+                  [("1x16/25", 1.91, 3.53, 0.0, 1), ("NYY 2x2,5", 7.4, 15.1, 0.0, 2), ("3x16+1x16/25", 1.91, 3.553, 3.535, 3)],
+                  [(3, 0.0, ""), (3, 0.0, ""), (4, 1.5, "Carga Especial 3ø"), (4, 0.0, ""), (6, 0.0, "")], [3, 6])
+    n, t, cat, car = leer(b)
+    redes = redes_bt(t)
+    assert [len(r) for r in redes] == [2, 1]
+    a = nodos_csv(n, redes[0], "X", cat, car)
+    assert a.startswith("# Importado de REDCAD: geometría y topología; conductores del proyecto; cargas del proyecto.\n")
+    assert "\n2,,,,0,0,0," in a and "\n3,2,40.00,3x16+1x16/25,2,0,1," in a
+    assert '\n4,3,30.00,"NYY 2x2,5",1,1.5,0,' in a and "\nRP," not in a and "\n5," not in a
+    assert "\n6,5,40.00,1x16/25,1,0,1," in nodos_csv(n, redes[1], "X", cat, car)
+    c = conductores_csv(cat, {x[4] for r in redes for x in r}, "P.red")
+    assert '\n"NYY 2x2,5",15.1,7.4,,,,,2,REDCAD P.red\n' in c
+    assert "\n3x16+1x16/25,3.553,1.91,,3.535,1.91,,3,REDCAD P.red\n" in c
 
 
 def test_rechaza_lo_que_no_es_redcad():
@@ -65,9 +108,14 @@ def test_ejemplos_instalados():
     archivos = list(Path(r"C:\esolutions").rglob("*.red"))
     assert archivos
     for f in archivos:
-        n, t = leer(f.read_bytes())
+        n, t, cat, car = leer(f.read_bytes())
         assert len(t) + 1 == len(n), f
         xy = {x[0]: (x[2], x[3]) for x in n}
-        ok = sum(abs(math.dist(xy[a], xy[c]) - L) < 0.01 for _, a, c, L in t)
+        ok = sum(abs(math.dist(xy[x[1]], xy[x[2]]) - x[3]) < 0.01 for x in t)
         assert ok >= 0.95 * len(t), f
-        nodos_csv(n, t, "C")
+        assert cat and car is not None, f
+        redes = redes_bt(t)
+        assert all("PENDIENTE" not in nodos_csv(n, r, "C", cat, car) for r in redes), f
+        if f.name == "RedUrbanoRural.red":  # contraste con CaidaTension.xls de REDCAD (lotes, kW CE por SED)
+            tot = [tuple(map(sum, zip(*(car.get(i, [0, 0.0, 0])[:2] for i in {i for x in r for i in x[1:3]})))) for r in redes]
+            assert tot == [(22, 12.5), (17, 3.5), (11, 0.0), (23, 9.5)]

@@ -56,7 +56,7 @@ y qué falta portar. Comparación general función por función: `COMPARACION_ES
 | Alumbrado público por norma (reparto por circuito, prioridad vías) | ✗ | script: PI = KALP·NU/(NHMAP·PPL) al entero inferior (Norma DGE AP rural), ubicación por poste con prioridad y separación mínima; las luminarias se ubican antes de dividir circuitos para no moverlas |
 | Planilla de red secundaria (`PlanillaRS`) | ◐ | tablas en `caida_tension.xlsx`; falta la planilla por poste (armado, retenida, PAT, acometidas, luminaria) |
 | Metrado (`MetradoRS`) | ✅ | — |
-| Abrir el proyecto `.red` cuando vence la licencia | ◐ | nodos, coordenadas y tramos ✅ (`FORMATO_ESOLUTIONS.md`); faltan conductores, cargas y armados |
+| Abrir el proyecto `.red` cuando vence la licencia | ◐ | red BT por SED con coordenadas, conductores (R, K) y cargas ✅, contrastado con `CaidaTension.xls` (`FORMATO_ESOLUTIONS.md`); faltan armados, sistema y parámetros |
 | Plano de redes (`PlanoRedPrimariaMT/SecundariaBT.dxf`) | ◐ | planta A1 con cuadro por poste, cuadro de cargas y metrado: script |
 | Diagrama unifilar | ✗ | script; número de circuitos leído de los resultados |
 | Cuadro de cargas como lámina (cargas, balance de fases, ΔV y luminarias por escenario) | ✗ | script (lámina A3 CC-01) |

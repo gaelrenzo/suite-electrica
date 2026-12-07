@@ -112,7 +112,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     n = sub.add_parser("nuevo", help="crear carpeta con plantillas")
     n.add_argument("carpeta")
     n.set_defaults(func=cmd_nuevo)
-    i = sub.add_parser("importar", help="importar un .red de REDCAD (nodos, tramos y coordenadas)")
+    i = sub.add_parser("importar", help="importar un .red de REDCAD (red BT por subestación con conductores y cargas)")
     i.add_argument("archivo")
     i.add_argument("--carpeta", help="destino (por defecto <nombre>_gridcraft junto al .red)")
     i.set_defaults(func=cmd_importar)

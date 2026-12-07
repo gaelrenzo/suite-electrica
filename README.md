@@ -186,8 +186,8 @@ Lo que falta para estar a la par de la suite comercial, según sus manuales de u
 - [x] Rehacer (Ctrl+Y)
 - [x] Capas
 - [x] Metrado de varias redes juntas (PresuCraft, rubro RS)
-- [x] Abrir proyectos `.red` de REDCAD (nodos, coordenadas y tramos)
-- [ ] Leer del `.red` conductores, cargas y armados
+- [x] Abrir proyectos `.red` de REDCAD: red BT por subestación con coordenadas, conductores y cargas
+- [ ] Leer del `.red` armados, sistema y parámetros de cálculo
 
 **PresuCraft**
 - [x] Presupuesto, APU y fórmula polinómica (igual a PRESIO)
@@ -203,9 +203,11 @@ Sí, pero revisa los avisos. Los catálogos de ejemplo traen valores marcados `E
 del fabricante) antes de firmar una memoria.
 
 **¿Abre los archivos de los programas comerciales (`.len`, `.red`, `.top`)?**
-Los `.red` de REDCAD, sí: ábrelos en GridCraft («Abrir red…» o doble clic) o con
-`gridcraft importar archivo.red`. Se importan nodos, coordenadas y tramos a una carpeta nueva;
-conductores y cargas quedan por completar. `.len` y `.top` todavía no; de esos programas se lee
+Los `.red` de REDCAD, sí: ábrelos en GridCraft («Abrir red…» o `suite-electrica archivo.red`) o
+con `gridcraft importar archivo.red`. En una carpeta nueva queda una red por subestación, sin la
+MT, con coordenadas, conductor de cada tramo (con su R y K del proyecto), lotes, cargas especiales
+y luminarias. Sistema, tensión, calificación por lote y armados aún no se importan: revísalos en
+`red.json`. `.len` y `.top` todavía no; de esos programas se lee
 lo que exportan (Excel RLT, TPG, DXF, KML). Detalle: [`docs/FORMATO_ESOLUTIONS.md`](docs/FORMATO_ESOLUTIONS.md).
 
 **¿Funciona en Linux o macOS?**
