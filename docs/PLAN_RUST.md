@@ -214,6 +214,8 @@ resultados de referencia. Si un cambio los altera a propósito, se explica aquí
   la capa «Acometidas y lotes» dibuja cada lote y su acometida al poste (sigue al poste si se mueve).
   Solo dibujo: el cálculo sigue con la columna `lotes` de `nodos.csv`. `red::leer_lotes`, prueba
   `tests/red_lotes.rs`.
+- **Catastro de fondo automático:** un `fondo.dxf` junto al `red.json` (o junto al `.red` importado) se
+  carga solo como «Fondo DXF» al abrir la red.
 - **Red sin interfaz:** `cargo run --release --example exportar -- red.json carpeta` escribe
   `caida_tension.xlsx` y `caida_tension.csv` (tramos) y muestra el resumen; es el cálculo de la app
   (con fases por tramo, la corriente usa la tensión del extremo emisor, como REDCAD; Python no lo hace).

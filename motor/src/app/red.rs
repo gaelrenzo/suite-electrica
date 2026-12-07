@@ -125,6 +125,7 @@ impl EstadoRed {
     }
 
     pub fn abrir(&mut self, ruta: &Path) -> Result<(), String> {
+        let origen = ruta.to_path_buf();
         let importada;
         let ruta = match std::fs::read(ruta) {
             Ok(b) if suite_motor::esolutions::es_redcad(&b) => {
@@ -133,6 +134,10 @@ impl EstadoRed {
             }
             _ => ruta,
         };
+        // catastro de fondo: `fondo.dxf` junto a la red (o junto al .red importado) se carga solo
+        if let Some(f) = [ruta.with_file_name("fondo.dxf"), origen.with_file_name("fondo.dxf")].into_iter().find(|f| f.exists()) {
+            self.fondo = suite_motor::entrada::lineas_dxf(&f)?;
+        }
         let r = red::cargar(ruta)?;
         self.lotes = red::leer_lotes(ruta)?;
         self.conductor_nuevo = r.conductores.first().map(|c| c.formacion.clone()).unwrap_or_default();
@@ -422,7 +427,7 @@ fn barra(app: &mut App, ui: &mut egui::Ui) {
             .config(egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside))
             .ui(ui, |ui| {
             let c = &mut st.capas;
-            ui.checkbox(&mut c.fondo, "Fondo DXF");
+            ui.checkbox(&mut c.fondo, "Fondo DXF (catastro; fondo.dxf se carga solo)");
             ui.checkbox(&mut st.ver_topo, "Topografía (curvas y puntos)");
             ui.separator();
             ui.checkbox(&mut c.acometidas, "Acometidas y lotes (lotes.csv)");
