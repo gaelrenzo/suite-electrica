@@ -19,7 +19,7 @@ from suite_electrica._plantillas import plantillas
 
 COLA_NODO, TRAMO = 116, 43
 # Suministro: bytes entre la potencia y la distancia de acometida, y tras el nombre (por versión).
-SUMINISTRO = {b"RC0300": (17, 41), b"RC0303": (14, 49)}
+SUMINISTRO = {b"RC0300": (17, 41), b"RC0303": (14, 49), b"RC0306": (14, 49)}
 
 
 def es_redcad(b: bytes) -> bool:
@@ -116,14 +116,15 @@ def _suministros(b: bytes, o: int, ids: set[int], x: int, y: int):
         dist = struct.unpack_from("<d", b, p + 20 + x)[0]
         if not (abs(ang) < 7 and 0 <= kw < 1e4 and 0 <= dist < 1e4):
             return None
-        out.append((nodo, kw))
+        # carga especial = con nombre (RC0306 guarda 0,4 kW también en los lotes, que no tienen nombre)
+        out.append((nodo, kw if b[p + 28 + x] else 0.0))
         p += 29 + x + b[p + 28 + x] + y
     return out, p
 
 
 def _cargas(b: bytes, desde: int, ids: set[int]):
     """``({nodo: [lotes, kw_ce, lamparas]}, inicio de los suministros)`` o ``(None, None)``. Tras los tramos vienen los suministros
-    (lote = sin potencia propia; carga especial = con kW), las retenidas (24 B) y las luminarias (32 B)."""
+    (lote = sin nombre; carga especial = con nombre y kW), las retenidas (24 B) y las luminarias (32 B)."""
     capas = [SUMINISTRO[b[:6]]] if b[:6] in SUMINISTRO else list(SUMINISTRO.values())
     mejor = None
     for x, y in capas:
@@ -162,7 +163,7 @@ def _transformadores(b: bytes, hasta: int) -> list[tuple]:
                 break
             kva, fases = struct.unpack_from("<d", b, p + 4)[0], _i32(b, p + 12)
             kv_mt, kv_bt = struct.unpack_from("<2d", b, p + 24)
-            if not (0 < kva < 1e5 and 1 <= fases <= 3 and 0 < kv_mt < 1000 and 0 < kv_bt < 100):
+            if not (0.5 <= kva < 1e5 and 1 <= fases <= 3 and 1 <= kv_mt < 1000 and 0.1 <= kv_bt < 100):
                 break
             p += 48
             for _ in range(3):

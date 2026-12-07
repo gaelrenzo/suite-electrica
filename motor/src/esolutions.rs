@@ -213,8 +213,10 @@ fn suministros_en(b: &[u8], o: usize, existe: &dyn Fn(i32) -> bool, x: usize, y:
         if !existe(nodo) || !(ang.abs() < 7.0 && (0.0..1e4).contains(&kw) && (0.0..1e4).contains(&dist)) {
             return None;
         }
-        out.push((nodo, kw));
-        p += 29 + x + *b.get(p + 28 + x)? as usize + y;
+        // carga especial = con nombre (RC0306 guarda 0,4 kW también en los lotes, que no tienen nombre)
+        let largo = *b.get(p + 28 + x)? as usize;
+        out.push((nodo, if largo > 0 { kw } else { 0.0 }));
+        p += 29 + x + largo + y;
     }
     Some((out, p))
 }
@@ -224,7 +226,7 @@ fn cargas_en(b: &[u8], desde: usize, nodos: &[NodoRedcad]) -> Option<(HashMap<i3
     let existe = |id: i32| nodos.binary_search_by_key(&id, |x| x.id).is_ok();
     let capas: &[(usize, usize)] = match &b[..6] {
         b"RC0300" => &[(17, 41)],
-        b"RC0303" => &[(14, 49)],
+        b"RC0303" | b"RC0306" => &[(14, 49)],
         _ => &[(17, 41), (14, 49)],
     };
     // ponytail: se elige la cadena con más suministros (listas vacías dan falsos positivos);
@@ -271,7 +273,7 @@ fn transformadores_en(b: &[u8], o: usize) -> Option<Vec<TrafoRedcad>> {
             return None;
         }
         let (kva, fases, kv_mt, kv_bt) = (f64_en(b, q + 4)?, i32_en(b, q + 12)?, f64_en(b, q + 24)?, f64_en(b, q + 32)?);
-        if !(kva > 0.0 && kva < 1e5 && (1..=3).contains(&fases) && kv_mt > 0.0 && kv_mt < 1000.0 && kv_bt > 0.0 && kv_bt < 100.0) {
+        if !((0.5..1e5).contains(&kva) && (1..=3).contains(&fases) && (1.0..1000.0).contains(&kv_mt) && (0.1..100.0).contains(&kv_bt)) {
             return None;
         }
         p = q + 48;

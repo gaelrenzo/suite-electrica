@@ -114,11 +114,12 @@ fn rc0303_con_etiquetas() {
 /// catálogo (uno con coma en el nombre), lotes, una carga especial y luminarias.
 #[test]
 fn catalogo_cargas_y_subestaciones() {
-    for v in [b"RC0300", b"RC0303"] {
+    for v in [b"RC0300", b"RC0303", b"RC0306"] {
         let b = sintetico(v, &[("1x16/25", 1.91, 3.53, 0.0, 1), ("NYY 2x2,5", 7.4, 15.1, 0.0, 2), ("3x16+1x16/25", 1.91, 3.553, 3.535, 3)],
             &[(1, "RP", 0.0, 0.0), (2, "", 0.0, 100.0), (3, "", 0.0, 140.0), (4, "", 30.0, 140.0), (5, "", 500.0, 100.0), (6, "", 540.0, 100.0)],
             &[(1, 1, 2, 0, 0), (2, 2, 3, 3, 2), (3, 3, 4, 2, 2), (4, 2, 5, 1, 1), (5, 6, 5, 1, 2)],
-            &[(3, 0.0, ""), (3, 0.0, ""), (4, 1.5, "Carga Especial 3ø"), (4, 0.0, ""), (6, 0.0, "")], &[3, 6]);
+            // RC0306 guarda 0,4 kW en los lotes (sin nombre): siguen siendo lotes
+            &[(3, 0.4, ""), (3, 0.0, ""), (4, 1.5, "Carga Especial 3ø"), (4, 0.0, ""), (6, 0.0, "")], &[3, 6]);
         let r = leer_redcad(&b).unwrap();
         assert_eq!(r.catalogo.len(), 3);
         let redes: Vec<_> = redes_bt(&r.tramos, &[(5, None), (2, None)]).into_iter().map(|x| x.1).collect();

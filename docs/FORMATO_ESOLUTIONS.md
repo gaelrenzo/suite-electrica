@@ -9,7 +9,7 @@ Leyenda: ✅ leído y contrastado · ◐ leído, sin reporte para contrastar · 
 
 ## `.red` (REDCAD)
 
-Versiones vistas: `RC0300` (ejemplos 2023) y `RC0303` (proyecto propio). Enteros y reales
+Versiones vistas: `RC0300` (ejemplos 2023), `RC0303` y `RC0306` (proyectos propios; `RC0306` tiene los mismos bloques que `RC0303`). Enteros y reales
 little-endian (`i32`, `f64`); cadena = `u8` largo + texto Latin-1.
 
 | Bloque | Contenido | |
@@ -20,7 +20,7 @@ little-endian (`i32`, `f64`); cadena = `u8` largo + texto Latin-1.
 | Nodos | `i32 n`, y `n` registros: `i32 id` (creciente; puede saltar números), cadena `etiqueta` (vacía en RC0300 y en postes BT), y 116 bytes: `i32 código`, `u8 tipo`, `f64 este`, `f64 norte`, `f64 cota`, … | ✅ coordenadas, ❓ resto |
 | Tramos | `i32 m`, y `m` registros de 43 bytes: `i32 id`, `i32 desde` (padre), `i32 hasta` (hijo), `f64 longitud (m)`, +20 `i32 conductor` (índice desde 1 en el catálogo; 0 = sin BT), +24 `i32` ❓ (¿conductor MT?), +33 `u8 red` (2 = BT; 0 y 1 = MT) | ✅ |
 | Alimentadores y subestaciones | Entre los tramos y los suministros. Alimentadores: `i32 n` y registros de 41 bytes (nodo, …, kV). Subestaciones: `i32 n` y registros `i32 nodo`, `i32 n.º` (desde 0), `u8`, `i32 c` y `c` circuitos `[i32, i32 k, k × i32]`, `i32 m` y `m` × `[i32, f64]`, `f64`, `i32 transformador` (índice desde 1), 2 `f64`. La lista termina justo donde empiezan los suministros | ✅ nodo, ◐ transformador |
-| Suministros | `i32 n`, y `n` registros: `i32 nodo`, `f64 ángulo`, `f64 kW` (0 = lote de servicio particular; > 0 = carga especial, ya con su factor), X bytes, `f64 distancia de acometida`, cadena nombre (cargas especiales), Y bytes. X, Y = 17, 41 en RC0300 y 14, 49 en RC0303 | ✅ RC0303, ◐ RC0300 |
+| Suministros | `i32 n`, y `n` registros: `i32 nodo`, `f64 ángulo`, `f64 kW`; es carga especial (kW ya con su factor) si tiene nombre, y lote de servicio particular si no (`RC0306` guarda 0,4 kW también en los lotes), X bytes, `f64 distancia de acometida`, cadena nombre (cargas especiales), Y bytes. X, Y = 17, 41 en RC0300 y 14, 49 en RC0303 | ✅ RC0303, ◐ RC0300 |
 | Retenidas | `i32 n`, y `n` registros de 24 bytes: `i32 nodo`, `f64 ángulo`, `i32 tipo`, `f64` | ◐ (solo se usan para ubicar lo siguiente) |
 | Luminarias | `i32 n`, y `n` registros de 32 bytes que empiezan con `i32 nodo` | ✅ |
 | Resto | armados | ❓ |
@@ -35,10 +35,11 @@ con más suministros, porque las listas vacías dan falsos positivos).
 tramos BT conectados es la red de una subestación, en el orden de la lista de subestaciones y
 con los tramos orientados desde ella; los tramos de MT quedan fuera.
 
-**Transformador:** el índice desde 1 es el único que encaja en `MT-BT Urbanizacion 01.red`
-(catálogo de 24 entradas, usa el 24) y da el sistema que reporta REDCAD en `RedUrbanoRural.red`
-(S.E. 01 trifásica 380/220 V; las demás 440/220 V), pero ningún reporte trae los kVA para
-contrastarlos.
+**Transformador:** índice desde 1. Es el único que encaja en `MT-BT Urbanizacion 01.red`
+(catálogo de 24 entradas, usa el 24), da el sistema que reporta REDCAD en `RedUrbanoRural.red`
+(S.E. 01 trifásica 380/220 V; las demás 440/220 V) y, en un proyecto propio `RC0306`, da el
+mismo transformador que su `ResumenGeneral.xls` («100kVA-3øE-22,9kV»). Un falso positivo de la
+búsqueda (entradas con kVA ≈ 1e-314) se descarta exigiendo kVA ≥ 0,5, kV MT ≥ 1 y kV BT ≥ 0,1.
 
 **Verificación:**
 

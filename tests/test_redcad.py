@@ -66,14 +66,14 @@ def test_rc0303_etiquetas_repetidas_usan_numero():
     assert "\nSED,,," in csv and "\n15,SED,80.00,C," in csv and "\n16,15,30.00,C," in csv
 
 
-@pytest.mark.parametrize("version", [b"RC0300", b"RC0303"])
+@pytest.mark.parametrize("version", [b"RC0300", b"RC0303", b"RC0306"])
 def test_catalogo_cargas_y_subestaciones(version):
     """MT 1→2→5; SED A en 2 con BT 2→3→4; SED B en 5 con BT 6→5 (se reorienta desde la SED)."""
     b = sintetico(version, [(1, "RP", 0, 0), (2, "", 0, 100), (3, "", 0, 140), (4, "", 30, 140), (5, "", 500, 100),
                             (6, "", 540, 100)],
                   [(1, 1, 2, 0, 0), (2, 2, 3, 3, 2), (3, 3, 4, 2, 2), (4, 2, 5, 1, 1), (5, 6, 5, 1, 2)],
                   [("1x16/25", 1.91, 3.53, 0.0, 1), ("NYY 2x2,5", 7.4, 15.1, 0.0, 2), ("3x16+1x16/25", 1.91, 3.553, 3.535, 3)],
-                  [(3, 0.0, ""), (3, 0.0, ""), (4, 1.5, "Carga Especial 3ø"), (4, 0.0, ""), (6, 0.0, "")], [3, 6])
+                  [(3, 0.4, ""), (3, 0.0, ""), (4, 1.5, "Carga Especial 3ø"), (4, 0.0, ""), (6, 0.0, "")], [3, 6])  # lote sin nombre con 0,4 kW (RC0306)
     r = leer(b)
     n, cat, car = r.nodos, r.catalogo, r.cargas
     redes = [x[1] for x in redes_bt(r.tramos, [(5, None), (2, None)])]
