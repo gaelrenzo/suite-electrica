@@ -223,8 +223,9 @@ resultados de referencia. Si un cambio los altera a propósito, se explica aquí
   circuito = triángulo relleno). Colores ACI de REDCAD (`red::aci_rgb`, `CAPAS_REDCAD`,
   `COLORES_CIRCUITO`); los tramos se colorean por circuito (`red::circuitos`) o por %ΔV (opción de la
   capa). `dxf::simbologia_red` los dibuja en el DXF con una leyenda, y la vista de GridCraft los
-  dibuja igual en pantalla. `exportar red.json carpeta` ahora también escribe `plano_red.dxf`.
-  Pruebas: `tests/red_simbolos.rs`.
+  dibuja igual en pantalla. `dxf::construir_plano_red_redcad` arma el plano completo estilo REDCAD
+  (conductores por circuito en `R_CONDUCTOR_CIRCUITO1..4`, rótulos y simbología) y `exportar red.json
+  carpeta` lo escribe como `plano_red.dxf`. Pruebas: `tests/red_simbolos.rs`.
 - **Red sin interfaz:** `cargo run --release --example exportar -- red.json carpeta` escribe
   `caida_tension.xlsx` y `caida_tension.csv` (tramos) y muestra el resumen; es el cálculo de la app
   (con fases por tramo, la corriente usa la tensión del extremo emisor, como REDCAD; Python no lo hace).
