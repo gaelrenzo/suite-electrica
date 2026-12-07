@@ -837,6 +837,16 @@ pub struct SimbolosRed {
     pub luminarias: Vec<([f64; 2], f64)>,
     /// Tipo de poste (soporte del metrado) junto al poste, p. ej. `8/200`.
     pub tipos: Vec<([f64; 2], String)>,
+    /// Postes (todos menos la SED) y si son de madera (soporte con «MAD»).
+    pub postes: Vec<([f64; 2], bool)>,
+    /// Postes de la SED (1 monoposte, 2 biposte).
+    pub sed_postes: usize,
+    /// Por retenida: `true` si es vertical (código con «RV»), si no inclinada.
+    pub ret_vertical: Vec<bool>,
+    /// Puestas a tierra: del poste al extremo del símbolo.
+    pub pat: Vec<[[f64; 2]; 2]>,
+    /// Fin de circuito: poste terminal y dirección unitaria del último vano.
+    pub fines: Vec<([f64; 2], [f64; 2])>,
 }
 
 fn unitario(v: [f64; 2]) -> Option<[f64; 2]> {
@@ -859,8 +869,17 @@ pub fn simbolos_red(red: &Red, u: f64) -> SimbolosRed {
     let mut s = SimbolosRed::default();
     for n in &red.nodos {
         let Some(p) = pos(n) else { continue };
+        let e = &n.estructura;
         if n.padre.is_empty() {
             s.sed = Some(p);
+            s.sed_postes = (e.n_soportes.round() as usize).clamp(1, 2);
+        } else {
+            s.postes.push((p, e.soporte.to_uppercase().contains("MAD")));
+            if !red.nodos.iter().any(|x| x.padre == n.nodo) {
+                if let Some(d) = red.nodos.iter().find(|x| x.nodo == n.padre).and_then(pos).and_then(|q| unitario([p[0] - q[0], p[1] - q[1]])) {
+                    s.fines.push((p, d));
+                }
+            }
         }
         // vecinos: el padre y los hijos
         let vecinos: Vec<[f64; 2]> = red
@@ -877,12 +896,16 @@ pub fn simbolos_red(red: &Red, u: f64) -> SimbolosRed {
         } else {
             unitario([-suma[0], -suma[1]]).unwrap_or([0.0, -1.0])
         };
-        let e = &n.estructura;
         let nr = if e.retenida.is_empty() { 0 } else { e.n_retenidas.round().max(1.0) as usize };
         for k in 0..nr {
             let ang = (k as f64 - (nr as f64 - 1.0) / 2.0) * 25f64.to_radians();
             let d = rotar(afuera, ang);
             s.retenidas.push([p, [p[0] + 3.0 * u * d[0], p[1] + 3.0 * u * d[1]]]);
+            s.ret_vertical.push(e.retenida.to_uppercase().contains("RV"));
+        }
+        if !e.pat.is_empty() {
+            let d = rotar(afuera, -std::f64::consts::FRAC_PI_2);
+            s.pat.push([p, [p[0] + 2.0 * u * d[0], p[1] + 2.0 * u * d[1]]]);
         }
         if !e.pastoral.is_empty() || n.lamparas > 0.0 {
             let d = if nr > 0 { [-afuera[0], -afuera[1]] } else { afuera };
@@ -896,6 +919,167 @@ pub fn simbolos_red(red: &Red, u: f64) -> SimbolosRed {
         }
     }
     s
+}
+
+/// Trazo de simbología en planta (coordenadas en m).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Trazo {
+    Linea(Vec<[f64; 2]>),
+    Circulo([f64; 2], f64),
+    /// Polígono relleno (flechas, fin de circuito).
+    Relleno(Vec<[f64; 2]>),
+}
+
+/// Capas de la simbología y su color ACI, con la convención de los planos de REDCAD (Perú-DGE): poste,
+/// retenida, puesta a tierra y pastoral en rojo; SED en verde; acometidas en amarillo; fin de circuito
+/// en magenta.
+pub const CAPAS_REDCAD: [(&str, u8); 7] = [
+    ("R_POSTE_S", 1),
+    ("R_SUBEST", 80),
+    ("R_RETENIDA_RS", 1),
+    ("R_PTIERRA", 1),
+    ("R_PASTORAL", 1),
+    ("R_ACOMETIDA", 2),
+    ("R_FIN_CIRCUITO", 210),
+];
+/// Color ACI del conductor de los circuitos 1, 2, 3 y 4 (capas `R_CONDUCTOR_CIRCUITOn` de REDCAD).
+pub const COLORES_CIRCUITO: [u8; 4] = [172, 220, 90, 130];
+
+/// RGB de un color ACI de AutoCAD (1–255).
+pub fn aci_rgb(aci: u8) -> [u8; 3] {
+    const BASICOS: [[u8; 3]; 9] =
+        [[255, 0, 0], [255, 255, 0], [0, 255, 0], [0, 255, 255], [0, 0, 255], [255, 0, 255], [255, 255, 255], [128, 128, 128], [192, 192, 192]];
+    // 10–249: 24 tonos (de 15° en 15°) × 5 brillos, cada uno pleno y pálido
+    const TONOS: [[u8; 3]; 24] = [
+        [255, 0, 0], [255, 63, 0], [255, 127, 0], [255, 191, 0], [255, 255, 0], [191, 255, 0], [127, 255, 0], [63, 255, 0],
+        [0, 255, 0], [0, 255, 63], [0, 255, 127], [0, 255, 191], [0, 255, 255], [0, 191, 255], [0, 127, 255], [0, 63, 255],
+        [0, 0, 255], [63, 0, 255], [127, 0, 255], [191, 0, 255], [255, 0, 255], [255, 0, 191], [255, 0, 127], [255, 0, 63],
+    ];
+    match aci {
+        1..=9 => BASICOS[aci as usize - 1],
+        10..=249 => {
+            let (t, k) = (TONOS[(aci / 10 - 1) as usize], aci % 10);
+            let brillo = [1.0, 0.65, 0.5, 0.3, 0.15][(k / 2) as usize];
+            t.map(|c| {
+                let c = if k % 2 == 1 { (c as f64 + 255.0) / 2.0 } else { c as f64 };
+                (c * brillo).round() as u8
+            })
+        }
+        250..=255 => [[51, 51, 51], [80, 80, 80], [105, 105, 105], [130, 130, 130], [190, 190, 190], [255, 255, 255]][aci as usize - 250],
+        _ => [255, 255, 255],
+    }
+}
+
+/// Circuito (0, 1, 2…) de cada nodo: el orden de los hijos de la SED en la tabla. La SED no tiene.
+pub fn circuitos(red: &Red) -> HashMap<String, usize> {
+    let raiz = red.nodos.iter().find(|n| n.padre.is_empty()).map(|n| n.nodo.as_str()).unwrap_or("");
+    let mut out = HashMap::new();
+    for (k, h) in red.nodos.iter().filter(|n| n.padre == raiz && !raiz.is_empty()).enumerate() {
+        let mut pila = vec![h.nodo.as_str()];
+        while let Some(x) = pila.pop() {
+            out.insert(x.to_string(), k);
+            pila.extend(red.nodos.iter().filter(|n| n.padre == x).map(|n| n.nodo.as_str()));
+        }
+    }
+    out
+}
+
+fn arco(c: [f64; 2], r: f64, desde: f64, hasta: f64) -> Vec<[f64; 2]> {
+    (0..=16).map(|k| desde + (hasta - desde) * k as f64 / 16.0).map(|a| [c[0] + r * a.cos(), c[1] + r * a.sin()]).collect()
+}
+
+fn mas(p: [f64; 2], d: [f64; 2], k: f64) -> [f64; 2] {
+    [p[0] + k * d[0], p[1] + k * d[1]]
+}
+
+/// Flecha rellena con la punta en `b`, en la dirección `d` (unitaria).
+fn flecha(b: [f64; 2], d: [f64; 2], largo: f64, ancho: f64) -> Trazo {
+    let base = mas(b, d, -largo);
+    let n = [-d[1], d[0]];
+    Trazo::Relleno(vec![mas(base, n, ancho), b, mas(base, n, -ancho)])
+}
+
+/// Simbología con la forma de los bloques de REDCAD, como trazos por capa (`CAPAS_REDCAD`): poste =
+/// círculo (madera con X), SED = triángulo sobre uno o dos postes, retenida inclinada = semicírculo en
+/// el anclaje (vertical = barra), puesta a tierra = trazo con tres rayas, pastoral = X con la luminaria
+/// en la punta, fin de circuito = triángulo relleno con barra. `u` es el tamaño del símbolo en m.
+pub fn trazos_redcad(s: &SimbolosRed, u: f64) -> Vec<(&'static str, Trazo)> {
+    let mut t = Vec::new();
+    let r = 0.6 * u;
+    for &(p, madera) in &s.postes {
+        t.push(("R_POSTE_S", Trazo::Circulo(p, r)));
+        if madera {
+            let k = r * std::f64::consts::FRAC_1_SQRT_2;
+            t.push(("R_POSTE_S", Trazo::Linea(vec![[p[0] - k, p[1] - k], [p[0] + k, p[1] + k]])));
+            t.push(("R_POSTE_S", Trazo::Linea(vec![[p[0] - k, p[1] + k], [p[0] + k, p[1] - k]])));
+        }
+    }
+    if let Some(p) = s.sed {
+        let cs: Vec<[f64; 2]> = if s.sed_postes >= 2 { vec![[p[0] - r, p[1]], [p[0] + r, p[1]]] } else { vec![p] };
+        for c in cs {
+            t.push(("R_SUBEST", Trazo::Circulo(c, r)));
+        }
+        let y = p[1] + r;
+        t.push(("R_SUBEST", Trazo::Linea(vec![[p[0] - 2.0 * r, y], [p[0] + 2.0 * r, y], [p[0], y + 3.0 * r], [p[0] - 2.0 * r, y]])));
+    }
+    for (k, &[a, b]) in s.retenidas.iter().enumerate() {
+        t.push(("R_RETENIDA_RS", Trazo::Linea(vec![a, b])));
+        let Some(d) = unitario([b[0] - a[0], b[1] - a[1]]) else { continue };
+        let ang = d[1].atan2(d[0]);
+        let ra = 0.45 * u;
+        if s.ret_vertical.get(k).copied().unwrap_or(false) {
+            t.push(("R_RETENIDA_RS", Trazo::Linea(vec![mas(b, [-d[1], d[0]], ra), mas(b, [-d[1], d[0]], -ra)])));
+        } else {
+            t.push(("R_RETENIDA_RS", Trazo::Linea(arco(mas(b, d, -ra), ra, ang - std::f64::consts::FRAC_PI_2, ang + std::f64::consts::FRAC_PI_2))));
+        }
+    }
+    for &[a, b] in &s.pat {
+        let Some(d) = unitario([b[0] - a[0], b[1] - a[1]]) else { continue };
+        let n = [-d[1], d[0]];
+        let c0 = mas(a, d, r);
+        t.push(("R_PTIERRA", Trazo::Linea(vec![c0, mas(b, d, -0.5 * u)])));
+        for (k, w) in [0.6, 0.4, 0.2].iter().enumerate() {
+            let c = mas(b, d, (k as f64 - 2.0) * 0.25 * u);
+            t.push(("R_PTIERRA", Trazo::Linea(vec![mas(c, n, w * u), mas(c, n, -w * u)])));
+        }
+    }
+    for [a, b] in &s.pastorales {
+        let Some(d) = unitario([b[0] - a[0], b[1] - a[1]]) else { continue };
+        let rl = 0.3 * u;
+        t.push(("R_PASTORAL", Trazo::Linea(vec![mas(*a, d, r), mas(*b, d, -rl)])));
+        // la X va entre el borde del poste y la luminaria
+        let largo = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let m = mas(*a, d, (r + largo - rl) / 2.0);
+        let (x1, x2) = (rotar(d, std::f64::consts::FRAC_PI_4), rotar(d, -std::f64::consts::FRAC_PI_4));
+        let k = 0.35 * u;
+        t.push(("R_PASTORAL", Trazo::Linea(vec![mas(m, x1, -k), mas(m, x1, k)])));
+        t.push(("R_PASTORAL", Trazo::Linea(vec![mas(m, x2, -k), mas(m, x2, k)])));
+        t.push(("R_PASTORAL", Trazo::Circulo(*b, rl)));
+    }
+    for &(p, d) in &s.fines {
+        let n = [-d[1], d[0]];
+        let base = mas(p, d, r + 0.1 * u);
+        let punta = mas(base, d, 0.6 * u);
+        t.push(("R_FIN_CIRCUITO", Trazo::Relleno(vec![mas(base, n, 0.3 * u), punta, mas(base, n, -0.3 * u)])));
+        let barra = mas(punta, d, 0.2 * u);
+        t.push(("R_FIN_CIRCUITO", Trazo::Linea(vec![punta, mas(punta, d, 0.3 * u)])));
+        t.push(("R_FIN_CIRCUITO", Trazo::Linea(vec![mas(barra, n, 0.6 * u), mas(barra, n, -0.6 * u)])));
+    }
+    t
+}
+
+/// Acometidas como en REDCAD: línea del poste al lote con flecha rellena en el lote (capa R_ACOMETIDA).
+/// `lotes` = (nombre, poste, este/norte), p. ej. de `leer_lotes`; los de poste inexistente se omiten.
+pub fn trazos_acometidas(red: &Red, lotes: &[(String, String, [f64; 2])], u: f64) -> Vec<(&'static str, Trazo)> {
+    let pos: HashMap<&str, [f64; 2]> = red.nodos.iter().filter_map(|n| Some((n.nodo.as_str(), [n.este?, n.norte?]))).collect();
+    let mut t = Vec::new();
+    for (_, poste, xy) in lotes {
+        let Some(&p) = pos.get(poste.as_str()) else { continue };
+        let Some(d) = unitario([xy[0] - p[0], xy[1] - p[1]]) else { continue };
+        t.push(("R_ACOMETIDA", Trazo::Linea(vec![mas(p, d, 0.6 * u), *xy])));
+        t.push(("R_ACOMETIDA", flecha(*xy, d, 0.8 * u, 0.25 * u)));
+    }
+    t
 }
 
 /// Resultado del autodiseño de conductores.

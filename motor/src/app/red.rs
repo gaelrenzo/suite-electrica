@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use eframe::egui;
-use egui_plot::{Legend, Line, MarkerShape, Plot, PlotPoint, PlotPoints, Points, Text};
+use egui_plot::{Legend, Line, Plot, PlotPoint, PlotPoints, Points, Text};
 use suite_motor::red::{self, asignar_estructura, simbolos_red, longitud_plano, CampoEstructura, ConductorRed, EstructuraBt, Nodo, Red, ResultadoRed};
 use suite_motor::salidas::{escribir_excel, tabla_cimentaciones, tablas_red_con_metrado, Tabla};
 use suite_motor::dxf;
@@ -186,7 +186,7 @@ impl EstadoRed {
         let (rd, r) = (self.red.as_ref().ok_or("No hay red")?, self.resultado.as_ref().ok_or("Calcule primero")?);
         let mut out = vec![escribir_excel(&c.join("caida_tension.xlsx"), &self.tablas)?];
         if let Some(mut d) = dxf::construir_plano_red(rd, r, 2.0)? {
-            dxf::simbologia_red(&mut d, rd, 2.0);
+            dxf::simbologia_red(&mut d, rd, 2.0, &self.lotes);
             let caj = dxf::Cajetin {
                 proyecto: rd.nombre.clone(),
                 titulo: "RED SECUNDARIA - CAÍDA DE TENSIÓN".into(),
@@ -430,6 +430,7 @@ fn barra(app: &mut App, ui: &mut egui::Ui) {
             ui.checkbox(&mut c.fondo, "Fondo DXF (catastro; fondo.dxf se carga solo)");
             ui.checkbox(&mut st.ver_topo, "Topografía (curvas y puntos)");
             ui.separator();
+            ui.checkbox(&mut c.color_caida, "Color de tramos por %ΔV (si no, por circuito, como REDCAD)");
             ui.checkbox(&mut c.acometidas, "Acometidas y lotes (lotes.csv)");
             ui.checkbox(&mut c.vanos, "Longitud de vanos");
             ui.checkbox(&mut c.etiquetas, "Nombres y %ΔV de postes");
@@ -437,8 +438,9 @@ fn barra(app: &mut App, ui: &mut egui::Ui) {
             ui.checkbox(&mut st.ver_simbolos, "Simbología");
             ui.add_enabled_ui(st.ver_simbolos, |ui| {
                 ui.checkbox(&mut c.retenidas, "  Retenidas");
+                ui.checkbox(&mut c.pat, "  Puesta a tierra");
                 ui.checkbox(&mut c.alumbrado, "  Alumbrado (pastoral y luminaria)");
-                ui.checkbox(&mut c.tipos, "  SED y tipo de poste");
+                ui.checkbox(&mut c.tipos, "  Postes, SED, fin de circuito y tipo de poste");
             });
         });
     });
@@ -500,8 +502,9 @@ fn plano(app: &mut App, ui: &mut egui::Ui, alto: f32) {
         let xy: Vec<[f64; 2]> = nodos.iter().filter_map(pos).collect();
         let ext = |k: usize| xy.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max) - xy.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min);
         let u = if xy.len() > 1 { (ext(0).max(ext(1)) / 80.0).max(0.5) } else { 1.0 };
-        simbolos_red(rd, u)
+        (simbolos_red(rd, u), u)
     });
+    let circ = red::circuitos(rd);
     let capas = st.capas;
     let plot = Plot::new("plano_red").legend(Legend::default()).data_aspect(1.0).height(alto).x_axis_label("Este (m)").y_axis_label("Norte (m)")
         .allow_drag(!(mover && modo == Modo::Seleccionar)).allow_double_click_reset(false);
@@ -515,59 +518,89 @@ fn plano(app: &mut App, ui: &mut egui::Ui, alto: f32) {
             }
             pu.points(Points::new("", puntos.clone()).radius(1.0).color(egui::Color32::from_gray(120)));
         }
+        // simbología y colores de REDCAD (capas R_*, colores ACI)
+        let rgb = |aci: u8| {
+            let [r, g, b] = red::aci_rgb(aci);
+            egui::Color32::from_rgb(r, g, b)
+        };
+        let color_capa = |c: &str| rgb(red::CAPAS_REDCAD.iter().find(|x| x.0 == c).map_or(7, |x| x.1));
+        let dibujar = |pu: &mut egui_plot::PlotUi, nombre: &str, t: &red::Trazo, col: egui::Color32| match t {
+            red::Trazo::Linea(v) => pu.line(Line::new(nombre, PlotPoints::from(v.clone())).color(col).width(1.3)),
+            red::Trazo::Circulo(c, r) => pu.line(
+                Line::new(nombre, PlotPoints::from((0..=32).map(|k| k as f64 * std::f64::consts::TAU / 32.0).map(|a| [c[0] + r * a.cos(), c[1] + r * a.sin()]).collect::<Vec<_>>()))
+                    .color(col)
+                    .width(1.3),
+            ),
+            red::Trazo::Relleno(v) => pu.polygon(egui_plot::Polygon::new(nombre, PlotPoints::from(v.clone())).fill_color(col).stroke(egui::Stroke::new(1.0, col))),
+        };
         // acometidas: lote → su poste (sigue al poste si se mueve)
-        let c_aco = egui::Color32::from_rgb(120, 200, 120);
-        let mut lotes_xy = Vec::new();
-        for (k, (nombre, poste, xy)) in st.lotes.iter().enumerate().filter(|_| capas.acometidas) {
-            lotes_xy.push(*xy);
-            if let Some(p) = nodos.iter().find(|x| &x.nodo == poste).and_then(pos) {
-                pu.line(Line::new(if k == 0 { "Acometida" } else { "" }, PlotPoints::from(vec![p, *xy])).color(c_aco).width(1.0).style(egui_plot::LineStyle::dashed_dense()));
+        if let (Some((_, u)), true) = (&simbolos, capas.acometidas) {
+            let rd_dib = Red { nodos: nodos.clone(), ..rd.clone() };
+            let mut primera = true;
+            for (c, t) in red::trazos_acometidas(&rd_dib, &st.lotes, *u) {
+                dibujar(pu, if std::mem::take(&mut primera) { "Acometida" } else { "" }, &t, color_capa(c));
             }
             if capas.etiquetas {
-                pu.text(Text::new("", PlotPoint::new(xy[0], xy[1]), egui::RichText::new(nombre).small()).anchor(egui::Align2::LEFT_TOP).color(c_aco));
+                for (nombre, _, xy) in &st.lotes {
+                    pu.text(Text::new("", PlotPoint::new(xy[0], xy[1]), egui::RichText::new(nombre).small()).anchor(egui::Align2::LEFT_TOP).color(color_capa("R_ACOMETIDA")));
+                }
             }
         }
-        if !lotes_xy.is_empty() {
-            pu.points(Points::new("Lote", lotes_xy).shape(MarkerShape::Square).radius(3.0).filled(true).color(c_aco));
-        }
-        // tramos
+        // tramos: color del circuito (REDCAD) o de la caída de tensión
+        let mut vistos = std::collections::HashSet::new();
         for n in &nodos {
             let (Some(a), Some(p)) = (pos(n), nodos.iter().find(|x| x.nodo == n.padre).and_then(pos)) else { continue };
-            let color = pct.get(&n.nodo).map_or(egui::Color32::from_rgb(70, 130, 220), |&x| color_caida(x, max));
-            pu.line(Line::new("", PlotPoints::from(vec![p, a])).color(color).width(3.0));
+            let (color, nombre) = if capas.color_caida {
+                (pct.get(&n.nodo).map_or(egui::Color32::from_rgb(70, 130, 220), |&x| color_caida(x, max)), String::new())
+            } else {
+                let k = circ.get(&n.nodo).copied().unwrap_or(0);
+                (rgb(red::COLORES_CIRCUITO[k % 4]), if vistos.insert(k) { format!("Circuito {}", k + 1) } else { String::new() })
+            };
+            pu.line(Line::new(nombre, PlotPoints::from(vec![p, a])).color(color).width(2.5));
             if capas.vanos {
                 pu.text(Text::new("", PlotPoint::new((a[0] + p[0]) / 2.0, (a[1] + p[1]) / 2.0),
                     egui::RichText::new(format!("{:.0} m", n.longitud_m)).small()).color(egui::Color32::from_gray(170)));
             }
         }
         // simbología (solo dibujo)
-        if let Some(s) = &simbolos {
-            if let Some(p) = s.sed.filter(|_| capas.tipos) {
-                pu.points(Points::new("SED", vec![p]).shape(MarkerShape::Square).radius(9.0).filled(false).color(egui::Color32::from_rgb(200, 60, 200)));
+        if let Some((s, u)) = &simbolos {
+            let visible = |c: &str| match c {
+                "R_RETENIDA_RS" => capas.retenidas,
+                "R_PASTORAL" => capas.alumbrado,
+                "R_PTIERRA" => capas.pat,
+                _ => capas.tipos,
+            };
+            let leyenda = |c: &str| match c {
+                "R_POSTE_S" => "Poste",
+                "R_SUBEST" => "SED",
+                "R_RETENIDA_RS" => "Retenida",
+                "R_PTIERRA" => "Puesta a tierra",
+                "R_PASTORAL" => "Pastoral y luminaria",
+                "R_FIN_CIRCUITO" => "Fin de circuito",
+                _ => "",
+            };
+            let mut ya = std::collections::HashSet::new();
+            for (c, t) in red::trazos_redcad(s, *u).iter().filter(|(c, _)| visible(c)) {
+                dibujar(pu, if ya.insert(*c) { leyenda(c) } else { "" }, t, color_capa(c));
             }
-            let c_ret = egui::Color32::from_rgb(0, 170, 190);
-            for (k, [a, b]) in s.retenidas.iter().enumerate().filter(|_| capas.retenidas) {
-                pu.line(Line::new(if k == 0 { "Retenida" } else { "" }, PlotPoints::from(vec![*a, *b])).color(c_ret).width(1.2));
-                pu.points(Points::new("", vec![*b]).radius(2.5).filled(false).color(c_ret));
-            }
-            let c_lum = egui::Color32::from_rgb(240, 200, 30);
-            for (k, ([a, b], (_, nl))) in s.pastorales.iter().zip(&s.luminarias).enumerate().filter(|_| capas.alumbrado) {
-                pu.line(Line::new(if k == 0 { "Luminaria" } else { "" }, PlotPoints::from(vec![*a, *b])).color(c_lum).width(1.2));
-                pu.points(Points::new("", vec![*b]).shape(MarkerShape::Cross).radius(4.0).color(c_lum));
+            for (p, (_, nl)) in s.pastorales.iter().zip(&s.luminarias).filter(|_| capas.alumbrado) {
                 if *nl > 1.0 {
-                    pu.text(Text::new("", PlotPoint::new(b[0], b[1]), egui::RichText::new(format!("{nl:.0}L")).small()).anchor(egui::Align2::LEFT_CENTER).color(c_lum));
+                    pu.text(Text::new("", PlotPoint::new(p[1][0], p[1][1]), egui::RichText::new(format!("{nl:.0}L")).small()).anchor(egui::Align2::LEFT_CENTER).color(color_capa("R_PASTORAL")));
                 }
             }
             for (p, t) in s.tipos.iter().filter(|_| capas.tipos) {
                 pu.text(Text::new("", PlotPoint::new(p[0], p[1]), egui::RichText::new(t).small()).anchor(egui::Align2::LEFT_TOP).color(egui::Color32::from_gray(150)));
             }
         }
-        // postes
+        // postes: el símbolo es el de REDCAD; el punto solo marca la selección (y los postes sin simbología)
         for (i, n) in nodos.iter().enumerate() {
             let Some(a) = pos(n) else { continue };
             let raiz = n.padre.is_empty();
-            let c = if sel == Some(i) || multi.contains(&i) { egui::Color32::from_rgb(230, 126, 34) } else if raiz { egui::Color32::from_rgb(200, 60, 200) } else { egui::Color32::WHITE };
-            pu.points(Points::new("", vec![a]).radius(if raiz { 7.0 } else { 4.5 }).color(c).filled(true));
+            let elegido = sel == Some(i) || multi.contains(&i);
+            let c = if elegido { egui::Color32::from_rgb(230, 126, 34) } else if raiz { rgb(80) } else { egui::Color32::WHITE };
+            if elegido || simbolos.is_none() || !capas.tipos {
+                pu.points(Points::new("", vec![a]).radius(if raiz { 7.0 } else { 4.5 }).color(c).filled(true));
+            }
             let etiqueta = match pct.get(&n.nodo) {
                 Some(x) => format!("{} ({x:.1} %)", n.nodo),
                 None => n.nodo.clone(),
@@ -982,6 +1015,8 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
 #[derive(Clone, Copy)]
 struct Capas {
     fondo: bool,
+    color_caida: bool,
+    pat: bool,
     acometidas: bool,
     vanos: bool,
     etiquetas: bool,
@@ -992,7 +1027,7 @@ struct Capas {
 
 impl Default for Capas {
     fn default() -> Self {
-        Capas { fondo: true, acometidas: true, vanos: true, etiquetas: true, retenidas: true, alumbrado: true, tipos: true }
+        Capas { fondo: true, color_caida: false, pat: true, acometidas: true, vanos: true, etiquetas: true, retenidas: true, alumbrado: true, tipos: true }
     }
 }
 

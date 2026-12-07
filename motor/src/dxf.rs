@@ -93,6 +93,32 @@ impl Dxf {
         self.ampliar(c[0] + radio, c[1] + radio);
     }
 
+    /// Triángulo o cuadrilátero relleno (`SOLID`; los vértices en orden de recorrido).
+    pub fn solido(&mut self, capa: &str, v: &[[f64; 2]]) {
+        let Some(&ultimo) = v.last() else { return };
+        // SOLID recorre 1-2-4-3: se intercambian los dos últimos; un triángulo repite el 3.º
+        let orden = match v.len() {
+            3 => [v[0], v[1], ultimo, ultimo],
+            _ => [v[0], v[1], v[3], v[2]],
+        };
+        self.inicio("SOLID", capa);
+        for (k, p) in orden.iter().enumerate() {
+            self.xyz(10 + k as i32, [p[0], p[1], 0.0]);
+            self.ampliar(p[0], p[1]);
+        }
+    }
+
+    /// Dibuja un trazo de simbología de red.
+    pub fn trazo(&mut self, capa: &str, t: &crate::red::Trazo) {
+        match t {
+            crate::red::Trazo::Linea(v) if v.len() == 2 => self.linea(capa, v[0], v[1]),
+            crate::red::Trazo::Linea(v) => self.polilinea(capa, v, false, 0.0),
+            crate::red::Trazo::Circulo(c, r) => self.circulo(capa, *c, *r),
+            crate::red::Trazo::Relleno(v) if v.len() <= 4 => self.solido(capa, v),
+            crate::red::Trazo::Relleno(v) => self.polilinea(capa, v, true, 0.0),
+        }
+    }
+
     /// Texto alineado a la izquierda en `p` (`set_placement` por defecto de ezdxf).
     pub fn texto(&mut self, capa: &str, p: [f64; 2], altura: f64, rotacion: f64, texto: &str) {
         self.inicio("TEXT", capa);
@@ -362,67 +388,54 @@ pub fn construir_plano_red(red: &Red, r: &ResultadoRed, alto_texto: f64) -> Resu
     Ok(Some(d))
 }
 
-/// Agrega al plano de la red la simbología (capas SIMB_*): subestación, retenidas con su
-/// anclaje, pastorales con luminaria y tipo de poste, más una leyenda bajo el dibujo (capa
-/// LEYENDA). `u` es el tamaño del símbolo en m. Aparte de `construir_plano_red`, que sigue
-/// igual a Python.
-pub fn simbologia_red(d: &mut Dxf, red: &Red, u: f64) {
+/// Agrega al plano de la red la simbología con la convención de REDCAD (`red::trazos_redcad`, capas
+/// `R_*` con sus colores): poste, SED, retenidas, puesta a tierra, pastoral y luminaria, fin de circuito,
+/// acometidas (si se dan `lotes`), el tipo de poste y una leyenda bajo el dibujo (capa R_LEYENDA). `u` es
+/// el tamaño del símbolo en m. Aparte de `construir_plano_red`, que sigue igual a Python.
+pub fn simbologia_red(d: &mut Dxf, red: &Red, u: f64, lotes: &[(String, String, [f64; 2])]) {
+    use crate::red::{trazos_acometidas, trazos_redcad, SimbolosRed, CAPAS_REDCAD};
     let s = simbolos_red(red, u);
-    for (c, col) in [("SIMB_SED", 6), ("SIMB_RETENIDA", 4), ("SIMB_ALUMBRADO", 2), ("SIMB_POSTE", 8), ("LEYENDA", 7)] {
-        d.capa(c, col);
+    for (c, col) in CAPAS_REDCAD.iter().copied().chain([("R_TEXT_ESTRUCTURA", 130), ("R_LEYENDA", 7)]) {
+        d.capa(c, col as i32);
     }
-    let sed = |d: &mut Dxf, p: [f64; 2]| {
-        let a = 1.2 * u;
-        d.polilinea("SIMB_SED", &[[p[0] - a, p[1] - a], [p[0] + a, p[1] - a], [p[0] + a, p[1] + a], [p[0] - a, p[1] + a]], true, 0.0);
-        d.linea("SIMB_SED", [p[0] - a, p[1] - a], [p[0] + a, p[1] + a]);
-    };
-    let retenida = |d: &mut Dxf, [a, b]: [[f64; 2]; 2]| {
-        d.linea("SIMB_RETENIDA", a, b);
-        d.circulo("SIMB_RETENIDA", b, 0.35 * u);
-    };
-    let luminaria = |d: &mut Dxf, [a, b]: [[f64; 2]; 2]| {
-        d.linea("SIMB_ALUMBRADO", a, b);
-        let r = 0.5 * u;
-        d.circulo("SIMB_ALUMBRADO", b, r);
-        let k = r * std::f64::consts::FRAC_1_SQRT_2;
-        d.linea("SIMB_ALUMBRADO", [b[0] - k, b[1] - k], [b[0] + k, b[1] + k]);
-        d.linea("SIMB_ALUMBRADO", [b[0] - k, b[1] + k], [b[0] + k, b[1] - k]);
-    };
-    if let Some(p) = s.sed {
-        sed(d, p);
-    }
-    for r in &s.retenidas {
-        retenida(d, *r);
+    for (c, t) in trazos_redcad(&s, u).iter().chain(&trazos_acometidas(red, lotes, u)) {
+        d.trazo(c, t);
     }
     for (p, (_, n)) in s.pastorales.iter().zip(&s.luminarias) {
-        luminaria(d, *p);
         if *n > 1.0 {
-            d.texto("SIMB_ALUMBRADO", [p[1][0] + 0.6 * u, p[1][1]], 0.6 * u, 0.0, &format!("{n:.0}L"));
+            d.texto("R_PASTORAL", [p[1][0] + 0.6 * u, p[1][1]], 0.6 * u, 0.0, &format!("{n:.0}L"));
         }
     }
     for (p, t) in &s.tipos {
-        d.texto("SIMB_POSTE", *p, 0.7 * u, 0.0, t);
+        d.texto("R_TEXT_ESTRUCTURA", *p, 0.7 * u, 0.0, t);
     }
-    // leyenda bajo el dibujo, a la izquierda
+    // leyenda bajo el dibujo, a la izquierda: cada símbolo con los mismos trazos
     let Some([x0, y0, _, _]) = d.ext else { return };
     let (x, mut y) = (x0, y0 - 3.0 * u);
-    d.texto("LEYENDA", [x, y], u, 0.0, "LEYENDA");
-    let fila = |y: &mut f64| {
-        *y -= 2.5 * u;
-        [x + 1.5 * u, *y]
-    };
-    let p = fila(&mut y);
-    sed(d, p);
-    d.texto("LEYENDA", [x + 4.0 * u, p[1] - 0.35 * u], 0.7 * u, 0.0, "Subestación (SED)");
-    let p = fila(&mut y);
-    d.circulo("SIMB_POSTE", p, 0.6 * u);
-    d.texto("LEYENDA", [x + 4.0 * u, p[1] - 0.35 * u], 0.7 * u, 0.0, "Poste (texto gris: tipo, p. ej. 8/200)");
-    let p = fila(&mut y);
-    retenida(d, [[p[0] - u, p[1]], [p[0] + u, p[1]]]);
-    d.texto("LEYENDA", [x + 4.0 * u, p[1] - 0.35 * u], 0.7 * u, 0.0, "Retenida y anclaje");
-    let p = fila(&mut y);
-    luminaria(d, [[p[0] - u, p[1]], [p[0] + 0.5 * u, p[1]]]);
-    d.texto("LEYENDA", [x + 4.0 * u, p[1] - 0.35 * u], 0.7 * u, 0.0, "Pastoral y luminaria (nL: lámparas)");
+    d.texto("R_LEYENDA", [x, y], u, 0.0, "LEYENDA");
+    let filas: [(&str, Box<dyn Fn([f64; 2]) -> SimbolosRed>); 8] = [
+        ("Subestación (SED)", Box::new(|p| SimbolosRed { sed: Some(p), sed_postes: 1, ..Default::default() })),
+        ("Poste de concreto (texto: tipo, p. ej. 8/200)", Box::new(|p| SimbolosRed { postes: vec![(p, false)], ..Default::default() })),
+        ("Poste de madera", Box::new(|p| SimbolosRed { postes: vec![(p, true)], ..Default::default() })),
+        ("Retenida inclinada", Box::new(move |p| SimbolosRed { retenidas: vec![[p, [p[0] + 2.0 * u, p[1]]]], ret_vertical: vec![false], ..Default::default() })),
+        ("Retenida vertical", Box::new(move |p| SimbolosRed { retenidas: vec![[p, [p[0] + 2.0 * u, p[1]]]], ret_vertical: vec![true], ..Default::default() })),
+        ("Puesta a tierra", Box::new(move |p| SimbolosRed { pat: vec![[p, [p[0] + 2.0 * u, p[1]]]], ..Default::default() })),
+        ("Pastoral y luminaria (nL: lámparas)", Box::new(move |p| SimbolosRed { pastorales: vec![[p, [p[0] + 2.0 * u, p[1]]]], ..Default::default() })),
+        ("Fin de circuito", Box::new(|p| SimbolosRed { fines: vec![(p, [1.0, 0.0])], ..Default::default() })),
+    ];
+    y -= 1.5 * u; // la SED (primera fila) sobresale hacia arriba
+    for (texto, simbolo) in &filas {
+        y -= 2.5 * u;
+        for (c, t) in trazos_redcad(&simbolo([x + 0.8 * u, y]), u) {
+            d.trazo(c, &t);
+        }
+        d.texto("R_LEYENDA", [x + 4.0 * u, y - 0.35 * u], 0.7 * u, 0.0, texto);
+    }
+    y -= 2.5 * u;
+    let ac = [x + 3.0 * u, y];
+    d.linea("R_ACOMETIDA", [x, y], ac);
+    d.solido("R_ACOMETIDA", &[[ac[0] - 0.8 * u, y + 0.25 * u], ac, [ac[0] - 0.8 * u, y - 0.25 * u]]);
+    d.texto("R_LEYENDA", [x + 4.0 * u, y - 0.35 * u], 0.7 * u, 0.0, "Acometida domiciliaria");
 }
 
 // ------------------------------------------------------------------ láminas de entrega

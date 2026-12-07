@@ -216,6 +216,15 @@ resultados de referencia. Si un cambio los altera a propósito, se explica aquí
   `tests/red_lotes.rs`.
 - **Catastro de fondo automático:** un `fondo.dxf` junto al `red.json` (o junto al `.red` importado) se
   carga solo como «Fondo DXF» al abrir la red.
+- **Simbología de red con la convención de REDCAD:** `red::trazos_redcad` y `red::trazos_acometidas`
+  dan la simbología en planta como trazos por capa `R_*` (geometría propia, equivalente a los bloques
+  de REDCAD: poste = círculo, madera con X; SED = triángulo sobre 1 o 2 postes; retenida inclinada =
+  semicírculo, vertical = barra; PAT = trazo con tres rayas; pastoral = X con luminaria; fin de
+  circuito = triángulo relleno). Colores ACI de REDCAD (`red::aci_rgb`, `CAPAS_REDCAD`,
+  `COLORES_CIRCUITO`); los tramos se colorean por circuito (`red::circuitos`) o por %ΔV (opción de la
+  capa). `dxf::simbologia_red` los dibuja en el DXF con una leyenda, y la vista de GridCraft los
+  dibuja igual en pantalla. `exportar red.json carpeta` ahora también escribe `plano_red.dxf`.
+  Pruebas: `tests/red_simbolos.rs`.
 - **Red sin interfaz:** `cargo run --release --example exportar -- red.json carpeta` escribe
   `caida_tension.xlsx` y `caida_tension.csv` (tramos) y muestra el resumen; es el cálculo de la app
   (con fases por tramo, la corriente usa la tensión del extremo emisor, como REDCAD; Python no lo hace).

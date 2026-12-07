@@ -2,7 +2,7 @@
 //! que los botones «Exportar» de TopoCraft y LineCraft.
 //!
 //! cargo run --release --example exportar -- <proyecto.sel> <carpeta> [--perfil RLT.xls|.tpg] [--estructuras lista.txt] [--puntos-planta nube.csv]
-//! cargo run --release --example exportar -- <red.json> <carpeta>   (GridCraft: caida_tension.xlsx y .csv, como «Exportar…»)
+//! cargo run --release --example exportar -- <red.json> <carpeta>   (GridCraft: caida_tension.xlsx y .csv y plano_red.dxf, como «Exportar…»)
 //!
 //! `--perfil` importa el perfil (como «Importar perfil (RLT/TPG)…»); `--estructuras` fija las estructuras
 //! con una lista `progresiva[;tipo[;armado[;EDS[;poste[;altura_amarre_m]]]]]` (como «Estructuras en progresivas…»). El proyecto
@@ -141,6 +141,11 @@ fn exportar_red(ruta: &std::path::Path, dir: &std::path::Path) -> Result<(), Str
     let rd = suite_motor::red::cargar(ruta)?;
     let r = suite_motor::red::calcular(&rd)?;
     salidas::escribir_excel(&dir.join("caida_tension.xlsx"), &salidas::tablas_red_con_metrado(&rd, &r))?;
+    // plano en planta con la simbología de REDCAD y las acometidas (lotes.csv), como «Exportar…»
+    if let Some(mut d) = dxf::construir_plano_red(&rd, &r, 2.0)? {
+        dxf::simbologia_red(&mut d, &rd, 2.0, &suite_motor::red::leer_lotes(ruta)?);
+        d.guardar(&dir.join("plano_red.dxf"))?;
+    }
     let mut w = csv::Writer::from_path(dir.join("caida_tension.csv")).map_err(|e| e.to_string())?;
     w.write_record(["nodo", "padre", "formacion", "longitud_m", "p_acum_kw", "i_a", "dv_tramo_v", "dv_pct"]).map_err(|e| e.to_string())?;
     for t in &r.tramos {
