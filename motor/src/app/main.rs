@@ -135,7 +135,7 @@ impl App {
 
     /// Abre un `.sel` (LineCraft/TopoCraft), un presupuesto o una red (JSON) según su contenido.
     pub fn abrir_ruta(&mut self, r: PathBuf) {
-        let es_json = r.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"));
+        let es_json = es_datos(&r);
         if !es_json {
             if let Some(d) = self.intentar(Documento::abrir(&r)) {
                 self.poner_documento(d);
@@ -520,10 +520,15 @@ pub fn num(ui: &mut egui::Ui, etiqueta: &str, v: &mut f64, velocidad: f64, sufij
     r
 }
 
+/// Red o presupuesto: `.json` de la suite, `.red` (propio en JSON o de REDCAD, que se importa) o `.pre`.
+fn es_datos(r: &std::path::Path) -> bool {
+    r.extension().is_some_and(|e| ["json", "red", "pre"].iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
 fn main() -> eframe::Result {
-    // `suite-electrica proyecto.sel` abre el proyecto; `suite-electrica red.json`, la red en GridCraft
+    // `suite-electrica proyecto.sel` abre el proyecto; `suite-electrica red.json` o `red.red`, la red en GridCraft
     let arg = std::env::args().nth(1).map(PathBuf::from);
-    let es_json = arg.as_ref().is_some_and(|r| r.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")));
+    let es_json = arg.as_ref().is_some_and(|r| es_datos(r));
     let doc = arg.as_ref().filter(|_| !es_json).and_then(|r| Documento::abrir(r).ok()).unwrap_or_default();
     let opciones = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1200.0, 760.0]).with_min_inner_size([900.0, 600.0]).with_maximized(true),

@@ -10,6 +10,7 @@ pub mod conductor;
 pub mod derivaciones;
 pub mod documento;
 pub mod entrada;
+pub mod esolutions;
 pub mod flechado;
 pub mod geo;
 pub mod linea;

@@ -609,7 +609,11 @@ pub(crate) fn fuentes_json(cfg: &serde_json::Value) -> HashMap<String, String> {
 
 /// Lee una red `.json` (parámetros + `nodos` y `conductores` CSV con rutas relativas).
 pub fn cargar(ruta: &std::path::Path) -> Result<Red, String> {
-    let texto = std::fs::read_to_string(ruta).map_err(|e| format!("{}: {e}", ruta.display()))?;
+    let bytes = std::fs::read(ruta).map_err(|e| format!("{}: {e}", ruta.display()))?;
+    if crate::esolutions::es_redcad(&bytes) {
+        return Err(format!("{}: es un proyecto de REDCAD; ábralo con «Abrir red…» para importarlo", ruta.display()));
+    }
+    let texto = String::from_utf8(bytes).map_err(|e| format!("{}: {e}", ruta.display()))?;
     let cfg: serde_json::Value = serde_json::from_str(&texto).map_err(|e| format!("{}: {e}", ruta.display()))?;
     let base = ruta.parent().unwrap_or(std::path::Path::new("."));
     let (nodos, conductores) = leer_tablas(&leer_relativo(base, &cfg, "nodos")?, &leer_relativo(base, &cfg, "conductores")?)?;

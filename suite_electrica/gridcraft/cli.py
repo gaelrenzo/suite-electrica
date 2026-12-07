@@ -93,17 +93,29 @@ def cmd_nuevo(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_importar(args: argparse.Namespace) -> int:
+    from suite_electrica.gridcraft.redcad import importar
+    destino = importar(args.archivo, args.carpeta)
+    print(f"Red importada: {destino}\nRevise conductores y cargas (PENDIENTE) en {destino.parent / 'nodos.csv'} y ejecute:\n"
+          f"  gridcraft calcular \"{destino}\" --out \"{destino.parent / 'salidas'}\"")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Punto de entrada. Código 3 si la red no cumple."""
     ap = argparse.ArgumentParser(prog="gridcraft", description="GridCraft: redes de distribución MT/BT")
     sub = ap.add_subparsers(dest="comando", required=True)
     c = sub.add_parser("calcular", help="demandas, caída de tensión y pérdidas")
-    c.add_argument("proyecto", help="red .json")
+    c.add_argument("proyecto", help="red .json/.red de GridCraft o .red de REDCAD (se importa)")
     c.add_argument("--out", default="salidas")
     c.set_defaults(func=cmd_calcular)
     n = sub.add_parser("nuevo", help="crear carpeta con plantillas")
     n.add_argument("carpeta")
     n.set_defaults(func=cmd_nuevo)
+    i = sub.add_parser("importar", help="importar un .red de REDCAD (nodos, tramos y coordenadas)")
+    i.add_argument("archivo")
+    i.add_argument("--carpeta", help="destino (por defecto <nombre>_gridcraft junto al .red)")
+    i.set_defaults(func=cmd_importar)
     args = ap.parse_args(argv)
     try:
         return args.func(args)

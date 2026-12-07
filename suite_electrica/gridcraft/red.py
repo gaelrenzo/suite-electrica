@@ -267,6 +267,9 @@ def calcular(red: Red) -> ResultadoRed:
 def cargar(ruta: str | Path) -> Red:
     """Proyecto JSON: parámetros + ``nodos`` (CSV) + ``conductores`` (CSV), rutas relativas."""
     ruta = Path(ruta)
+    if ruta.read_bytes()[:4] == b"RC03":  # .red de REDCAD: se importa a <nombre>_gridcraft/ y se abre eso
+        from suite_electrica.gridcraft.redcad import importar
+        ruta = importar(ruta)
     cfg = json.loads(ruta.read_text(encoding="utf-8"))
     base = ruta.parent
     leer = lambda k: pd.read_csv(base / cfg.pop(k), comment="#", skipinitialspace=True, dtype={"nodo": str, "padre": str})

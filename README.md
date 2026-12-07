@@ -186,6 +186,8 @@ Lo que falta para estar a la par de la suite comercial, según sus manuales de u
 - [x] Rehacer (Ctrl+Y)
 - [x] Capas
 - [x] Metrado de varias redes juntas (PresuCraft, rubro RS)
+- [x] Abrir proyectos `.red` de REDCAD (nodos, coordenadas y tramos)
+- [ ] Leer del `.red` conductores, cargas y armados
 
 **PresuCraft**
 - [x] Presupuesto, APU y fórmula polinómica (igual a PRESIO)
@@ -201,7 +203,10 @@ Sí, pero revisa los avisos. Los catálogos de ejemplo traen valores marcados `E
 del fabricante) antes de firmar una memoria.
 
 **¿Abre los archivos de los programas comerciales (`.len`, `.red`, `.top`)?**
-No: son formatos cerrados. Sí lee lo que esos programas exportan (Excel RLT, TPG, DXF, KML).
+Los `.red` de REDCAD, sí: ábrelos en GridCraft («Abrir red…» o doble clic) o con
+`gridcraft importar archivo.red`. Se importan nodos, coordenadas y tramos a una carpeta nueva;
+conductores y cargas quedan por completar. `.len` y `.top` todavía no; de esos programas se lee
+lo que exportan (Excel RLT, TPG, DXF, KML). Detalle: [`docs/FORMATO_ESOLUTIONS.md`](docs/FORMATO_ESOLUTIONS.md).
 
 **¿Funciona en Linux o macOS?**
 El ejecutable publicado es para Windows. La versión Python funciona en Linux; el código Rust
@@ -230,7 +235,9 @@ En Windows se usa el toolchain GNU con MinGW-w64; detalles en [`docs/PLAN_RUST.m
 ### Versión Python (referencia)
 
 * **Windows 11**: instalar Python 3.11+ (con "Add to PATH") y ejecutar `instalar.bat`;
-  crea el acceso directo **Suite Electrica** (app) y los comandos.
+  crea el acceso directo **Suite Electrica** (app) y los comandos. Los `bin\*.bat` usan el
+  entorno `.venv` que crea ese instalador: si dicen «no se reconoce como un comando», ejecuta
+  `instalar.bat` (con internet lento, reintenta: `pip` corta por tiempo de espera).
 * **Linux**: `python3 -m pip install -e ".[dev,gui]"` y abrir con `suite-electrica`.
 
 Pruebas: `python -m pytest -q`.
@@ -291,6 +298,7 @@ Red radial en `nodos.csv` (padre → nodo) + catálogo de conductores + `red.jso
 ```bash
 gridcraft nuevo mi_red
 gridcraft calcular mi_red/red.json --out mi_red/salidas
+gridcraft importar "MT-BT Localidad 01.red"   # proyecto de REDCAD -> MT-BT Localidad 01_gridcraft/
 python -m suite_electrica.gridcraft calcular examples/gridcraft/red.json --out examples/salidas/gridcraft
 ```
 
@@ -323,13 +331,16 @@ tests/            pytest               docs/      fundamentos de cálculo
 1. `git pull` antes de editar; commits cortos en español.
 2. Ningún valor normativo sin fuente; lo que no la tiene se marca `PENDIENTE` o `EJEMPLO`.
 3. Cada función nueva deja una prueba; `cargo test --release` debe pasar antes de subir.
-4. No se copian datos ni código de software comercial (sus reportes solo se usan en local para comparar).
+4. No se copian datos, tablas ni código de software comercial (sus reportes solo se usan en local
+   para comparar). Sí se leen sus formatos de archivo para abrir proyectos del usuario
+   (interoperabilidad), deducidos de archivos de datos, sin tocar sus ejecutables ni su licencia.
 
 ## ⚖️ Aviso y licencia
 
 TOPOMAGIC, REDLIN, REDCAD y PRESIO son marcas de sus dueños. Suite Eléctrica es una
 implementación propia a partir de la normativa pública y la documentación de usuario: no copia
 datos ni código de esos programas. Sus reportes solo se usan en local para comparar resultados.
+Lee el formato `.red` solo para que el usuario pueda abrir sus propios proyectos.
 
 Normativa base: Código Nacional de Electricidad (Suministro 2011), normas DGE/MINEM.
 No se inventan valores normativos (ver [`data/README.md`](data/README.md)).

@@ -122,6 +122,14 @@ impl EstadoRed {
     }
 
     pub fn abrir(&mut self, ruta: &Path) -> Result<(), String> {
+        let importada;
+        let ruta = match std::fs::read(ruta) {
+            Ok(b) if suite_motor::esolutions::es_redcad(&b) => {
+                importada = importar_redcad(ruta, &b)?;
+                importada.as_path()
+            }
+            _ => ruta,
+        };
         let r = red::cargar(ruta)?;
         self.conductor_nuevo = r.conductores.first().map(|c| c.formacion.clone()).unwrap_or_default();
         self.red = Some(r);
@@ -227,6 +235,32 @@ fn crear(carpeta: &Path, mt: bool) -> Result<PathBuf, String> {
     Ok(carpeta.join("red.json"))
 }
 
+/// Importa un `.red` de REDCAD a la carpeta `<nombre>_gridcraft` junto al original (que no se
+/// toca) y devuelve su `red.json`. Si la carpeta ya tiene `red.json` se abre esa, sin reimportar,
+/// para no perder lo editado.
+pub fn importar_redcad(origen: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
+    let stem = origen.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "red".into());
+    let carpeta = origen.with_file_name(format!("{stem}_gridcraft"));
+    let json = carpeta.join("red.json");
+    if json.exists() {
+        return Ok(json);
+    }
+    let (nodos, tramos) = suite_motor::esolutions::leer_redcad(bytes)?;
+    crear(&carpeta, false)?;
+    let cond_csv = std::fs::read_to_string(carpeta.join("conductores_bt.csv")).map_err(|e| e.to_string())?;
+    let (_, conductores) = red::leer_tablas("nodo,padre\nA,\n", &cond_csv)?;
+    let conductor = conductores.first().map(|c| c.formacion.clone()).ok_or("catálogo de conductores vacío")?;
+    let csv = suite_motor::esolutions::nodos_csv(&nodos, &tramos, &conductor)?;
+    std::fs::write(carpeta.join("nodos.csv"), csv).map_err(|e| e.to_string())?;
+    let mut cfg: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&json).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    cfg["nombre"] = stem.clone().into();
+    cfg["fuentes"]["conductores"] =
+        format!("PENDIENTE: importado de REDCAD ({stem}.red) sin conductores ni cargas; todos los tramos con {conductor}").into();
+    std::fs::write(&json, serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    Ok(json)
+}
+
 /// Recalcula la longitud de los tramos del nodo `i` y de sus hijos según el plano.
 fn ajustar_longitudes(rd: &mut Red, i: usize) {
     let nombre = rd.nodos[i].nodo.clone();
@@ -255,8 +289,8 @@ fn color_caida(pct: f64, max: f64) -> egui::Color32 {
 fn barra(app: &mut App, ui: &mut egui::Ui) {
     let st = &mut app.red;
     ui.horizontal_wrapped(|ui| {
-        if ui.button("Abrir red.json…").clicked() {
-            if let Some(r) = rfd::FileDialog::new().add_filter("Red de GridCraft", &["json"]).pick_file() {
+        if ui.button("Abrir red…").on_hover_text("red.json de GridCraft o .red de REDCAD (se importa a una carpeta nueva)").clicked() {
+            if let Some(r) = rfd::FileDialog::new().add_filter("Red (GridCraft .json, REDCAD .red)", &["json", "red"]).pick_file() {
                 let res = st.abrir(&r);
                 if let Err(e) = res {
                     app.error = Some(e);

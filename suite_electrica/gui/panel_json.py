@@ -80,7 +80,7 @@ class PanelJSON(QWidget):
         self.v, self.m = ventana, modulo
         self.resultado: Any = None
         self.exportados: list[Path] = []
-        self.selector = SelectorArchivo("Proyecto (*.json)")
+        self.selector = SelectorArchivo("Proyecto (*.json *.red *.pre)")
         self.lbl = QLabel("Sin calcular")
         self.lbl.setWordWrap(True)
         self.lbl.setStyleSheet("font-size: 15px; font-weight: bold;")
