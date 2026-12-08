@@ -182,7 +182,7 @@ impl EstadoRed {
         Ok(ruta)
     }
 
-    fn exportar(&self, c: &Path, zona: &str) -> Result<Vec<PathBuf>, String> {
+    pub fn exportar(&self, c: &Path, zona: &str) -> Result<Vec<PathBuf>, String> {
         let (rd, r) = (self.red.as_ref().ok_or("No hay red")?, self.resultado.as_ref().ok_or("Calcule primero")?);
         let mut out = vec![escribir_excel(&c.join("caida_tension.xlsx"), &self.tablas)?];
         if let Some(mut d) = dxf::construir_plano_red(rd, r, 2.0)? {
@@ -233,7 +233,7 @@ const PLANTILLAS_MT: [(&str, &str); 4] = [
     (suite_motor::cimentacion::ARCHIVO, suite_motor::cimentacion::PLANTILLA),
 ];
 
-fn crear(carpeta: &Path, mt: bool) -> Result<PathBuf, String> {
+pub fn crear(carpeta: &Path, mt: bool) -> Result<PathBuf, String> {
     std::fs::create_dir_all(carpeta).map_err(|e| e.to_string())?;
     for (n, t) in if mt { PLANTILLAS_MT } else { PLANTILLAS } {
         let r = carpeta.join(n);

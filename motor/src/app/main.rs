@@ -8,6 +8,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod linea;
+mod mcp;
 mod otros;
 mod red;
 mod tablas;
@@ -527,6 +528,10 @@ fn es_datos(r: &std::path::Path) -> bool {
 
 fn main() -> eframe::Result {
     // `suite-electrica proyecto.sel` abre el proyecto; `suite-electrica red.json` o `red.red`, la red en GridCraft
+    if std::env::args().nth(1).as_deref() == Some("mcp") {
+        mcp::servir(); // agentes IA: JSON-RPC por stdio
+        return Ok(());
+    }
     let arg = std::env::args().nth(1).map(PathBuf::from);
     let es_json = arg.as_ref().is_some_and(|r| es_datos(r));
     let doc = arg.as_ref().filter(|_| !es_json).and_then(|r| Documento::abrir(r).ok()).unwrap_or_default();

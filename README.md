@@ -237,6 +237,15 @@ cargo build --release --bin suite-electrica   # target\release\suite-electrica.e
 
 En Windows se usa el toolchain GNU con MinGW-w64; detalles en [`docs/PLAN_RUST.md`](docs/PLAN_RUST.md).
 
+### Agentes IA (MCP)
+
+`suite-electrica.exe mcp` es un servidor MCP por stdio con GridCraft: `red_nueva`, `red_abrir`
+(`red.json` o `.red` de REDCAD), `red_calcular`, `red_revisar` y `red_exportar` (xlsx, DXF, KML).
+
+```powershell
+claude mcp add suite -- C:\ruta\suite-electrica.exe mcp
+```
+
 ### Versión Python (referencia)
 
 * **Windows 11**: instalar Python 3.11+ (con "Add to PATH") y ejecutar `instalar.bat`;
