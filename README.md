@@ -239,8 +239,13 @@ En Windows se usa el toolchain GNU con MinGW-w64; detalles en [`docs/PLAN_RUST.m
 
 ### Agentes IA (MCP)
 
-`suite-electrica.exe mcp` es un servidor MCP por stdio con GridCraft: `red_nueva`, `red_abrir`
-(`red.json` o `.red` de REDCAD), `red_calcular`, `red_revisar` y `red_exportar` (xlsx, DXF, KML).
+`suite-electrica.exe mcp` es un servidor MCP por stdio con las mismas funciones de la app:
+
+* **GridCraft**: `red_nueva`, `red_abrir` (`red.json` o `.red` de REDCAD), `red_nodos`,
+  `red_poste_agregar`, `red_nodo_editar`, `red_poste_eliminar`, `red_guardar`, `red_calcular`,
+  `red_revisar`, `red_exportar` (xlsx, DXF, KML).
+* **LineCraft**: `linea_abrir` (`.sel`), `linea_calcular`, `linea_exportar` (perfil DXF, planilla, memoria PDF).
+* **PresuCraft**: `presu_nuevo`, `presu_abrir`, `presu_calcular`, `presu_exportar` (xlsx).
 
 ```powershell
 claude mcp add suite -- C:\ruta\suite-electrica.exe mcp

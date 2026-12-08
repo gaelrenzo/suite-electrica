@@ -120,33 +120,36 @@ fn editar(app: &mut App, r: Result<(), String>) {
     }
 }
 
+/// Perfil DXF con lámina, planilla Excel y memoria PDF de la línea calculada, en `dir`.
+pub fn exportar_en(doc: &suite_motor::documento::Documento, c: &suite_motor::documento::Calculo, dir: &std::path::Path) -> Result<Vec<std::path::PathBuf>, String> {
+    let (r, p) = (&c.resultado, &c.proyecto);
+    let caj = dxf::Cajetin {
+        proyecto: doc.nombre.clone(),
+        titulo: "PERFIL LONGITUDINAL Y UBICACIÓN DE ESTRUCTURAS".into(),
+        autor: doc.autor.clone(),
+        lamina: "PP-01".into(),
+        nota: "EXAG. V 10x".into(),
+    };
+    let mut d = dxf::construir_perfil_linea(r, p, 10.0);
+    dxf::aplicar_lamina(&mut d, &caj, doc.ruta.as_deref().and_then(std::path::Path::parent))?;
+    Ok(vec![
+        d.guardar(&dir.join("perfil_linea.dxf"))?,
+        escribir_excel(&dir.join("planilla_estructuras.xlsx"), &{
+            let mut t = tablas_linea(r, p, &c.extras());
+            t.extend(hojas_extra(c, doc.ruta.as_deref()));
+            t
+        })?,
+        pdf::memoria_pdf(&dir.join("memoria_calculo.pdf"), r, p, &c.extras())?,
+    ])
+}
+
 fn exportar(app: &mut App) {
     if app.calculo.is_none() || app.obsoleto {
         calcular(app);
     }
     let Some(c) = &app.calculo else { return };
     let Some(dir) = elegir_carpeta("Carpeta de salida (LineCraft)", app.doc.ruta.as_deref().and_then(std::path::Path::parent)) else { return };
-    let (r, p) = (&c.resultado, &c.proyecto);
-    let caj = dxf::Cajetin {
-        proyecto: app.doc.nombre.clone(),
-        titulo: "PERFIL LONGITUDINAL Y UBICACIÓN DE ESTRUCTURAS".into(),
-        autor: app.doc.autor.clone(),
-        lamina: "PP-01".into(),
-        nota: "EXAG. V 10x".into(),
-    };
-    let res = (|| {
-        let mut d = dxf::construir_perfil_linea(r, p, 10.0);
-        dxf::aplicar_lamina(&mut d, &caj, app.doc.ruta.as_deref().and_then(std::path::Path::parent))?;
-        Ok::<_, String>(vec![
-            d.guardar(&dir.join("perfil_linea.dxf"))?,
-            escribir_excel(&dir.join("planilla_estructuras.xlsx"), &{
-                let mut t = tablas_linea(r, p, &c.extras());
-                t.extend(hojas_extra(c, app.doc.ruta.as_deref()));
-                t
-            })?,
-            pdf::memoria_pdf(&dir.join("memoria_calculo.pdf"), r, p, &c.extras())?,
-        ])
-    })();
+    let res = exportar_en(&app.doc, c, &dir);
     if let Some(out) = app.intentar(res) {
         app.estado = format!("Exportados {} archivos en {}", out.len(), dir.display());
         abrir_externo(&dir);

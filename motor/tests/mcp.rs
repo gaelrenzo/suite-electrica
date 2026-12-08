@@ -57,7 +57,9 @@ fn red_de_plantilla_por_mcp() {
     assert_eq!(r.len(), 9, "la notificación no se responde: {r:?}");
     assert_eq!(r[0]["result"]["serverInfo"]["name"], "suite-electrica");
     let nombres: Vec<&str> = r[1]["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(nombres, ["red_nueva", "red_abrir", "red_calcular", "red_revisar", "red_exportar"]);
+    for n in ["red_nueva", "red_abrir", "red_nodo_editar", "red_exportar", "linea_abrir", "linea_exportar", "presu_nuevo", "presu_exportar"] {
+        assert!(nombres.contains(&n), "falta {n}: {nombres:?}");
+    }
     assert_eq!(r[2]["result"]["isError"], true, "sin red abierta no se calcula");
 
     let c = salida(&r[4]);
@@ -90,5 +92,76 @@ fn importa_red_de_redcad_por_mcp() {
     let c = salida(&r[0]);
     assert!(c["resumen"]["M.D. total (kW)"].as_f64().unwrap() > 0.0, "{c}");
     assert!(dir.join("RedUrbanoRural_gridcraft").join("red.json").is_file());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn error(r: &Value) -> String {
+    assert_eq!(r["result"]["isError"], true, "se esperaba error: {r}");
+    r["result"]["content"][0]["text"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn edita_postes_y_guarda() {
+    let dir = std::env::temp_dir().join(format!("suite_mcp_edit_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let red = dir.join("red");
+    let r = sesion(&[
+        llamar(1, "red_nueva", json!({"carpeta": red.to_str().unwrap()})),
+        llamar(2, "red_poste_agregar", json!({"padre": "N8", "este": 389875.0, "norte": 8250000.0})),
+        llamar(3, "red_nodo_editar", json!({"nodo": "N4", "lotes": 10})),
+        llamar(4, "red_nodo_editar", json!({"nodo": "N6", "norte": 8250086.0})),
+        llamar(5, "red_poste_eliminar", json!({"nodo": "N5"})),
+        llamar(6, "red_poste_eliminar", json!({"nodo": "N4"})),
+        llamar(7, "red_nodo_editar", json!({"nodo": "N2", "foo": 1})),
+        llamar(8, "red_guardar", json!({})),
+    ]);
+    let nuevo = salida(&r[1]);
+    assert_eq!(nuevo["padre"], "N8");
+    assert!((nuevo["longitud_m"].as_f64().unwrap() - 40.0).abs() < 1e-6, "vano medido en planta: {nuevo}");
+    assert_eq!(salida(&r[2])["lotes"], 10.0);
+    assert!((salida(&r[3])["longitud_m"].as_f64().unwrap() - 56.0).abs() < 1e-6, "mover ajusta el vano");
+    assert!(error(&r[4]).contains("derivaciones"));
+    salida(&r[5]);
+    assert!(error(&r[6]).contains("foo"));
+    salida(&r[7]);
+
+    // lo guardado se vuelve a leer
+    let r = sesion(&[llamar(1, "red_abrir", json!({"ruta": red.join("red.json").to_str().unwrap()})), llamar(2, "red_nodos", json!({}))]);
+    let n: Vec<String> = salida(&r[1]).as_array().unwrap().iter().map(|x| x["nodo"].as_str().unwrap().to_string()).collect();
+    assert_eq!(n.len(), 9, "{n:?}");
+    assert!(!n.contains(&"N4".to_string()) && n.contains(&nuevo["nodo"].as_str().unwrap().to_string()), "{n:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn linea_y_presupuesto_por_mcp() {
+    let dir = std::env::temp_dir().join(format!("suite_mcp_lp_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let sel = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("archivos").join("documento_irregular.sel");
+    let d = dir.to_str().unwrap();
+    let r = sesion(&[
+        llamar(1, "linea_exportar", json!({"carpeta": d})),
+        llamar(2, "linea_abrir", json!({"ruta": sel.to_str().unwrap()})),
+        llamar(3, "linea_calcular", json!({"detalle": true})),
+        llamar(4, "linea_exportar", json!({"carpeta": d})),
+        llamar(5, "presu_calcular", json!({})),
+        llamar(6, "presu_nuevo", json!({"carpeta": dir.join("presu").to_str().unwrap()})),
+        llamar(7, "presu_exportar", json!({"carpeta": d})),
+    ]);
+    error(&r[0]);
+    let c = salida(&r[2]);
+    let n = c["estructuras"].as_u64().unwrap();
+    assert!(n >= 2 && c["detalle_estructuras"].as_array().unwrap().len() as u64 == n, "{c}");
+    assert_eq!(c["detalle_vanos"].as_array().unwrap().len() as u64, c["vanos"].as_u64().unwrap());
+    salida(&r[3]);
+    for f in ["perfil_linea.dxf", "planilla_estructuras.xlsx", "memoria_calculo.pdf", "presupuesto.xlsx"] {
+        assert!(dir.join(f).is_file(), "falta {f}");
+    }
+    error(&r[4]);
+    let p = salida(&r[5]);
+    let total = p["resumen"].as_array().unwrap().iter().find(|f| f["rubro"] == "TOTAL").expect("fila TOTAL");
+    assert!(total["total"].as_f64().unwrap() > 0.0, "{p}");
+    salida(&r[6]);
     let _ = std::fs::remove_dir_all(&dir);
 }

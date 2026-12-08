@@ -493,7 +493,7 @@ impl ModuloJson {
     }
 
     /// Copia las plantillas a la carpeta (sin sobrescribir) y devuelve la ruta del proyecto.
-    fn crear(&self, carpeta: &Path) -> Result<PathBuf, String> {
+    pub fn crear(&self, carpeta: &Path) -> Result<PathBuf, String> {
         std::fs::create_dir_all(carpeta).map_err(|e| e.to_string())?;
         let lista: &[(&str, &str)] = match self.tipo {
             Tipo::Presu => &PLANTILLAS_PRESU,

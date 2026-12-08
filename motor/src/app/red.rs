@@ -182,6 +182,53 @@ impl EstadoRed {
         Ok(ruta)
     }
 
+    /// Agrega un poste en `xy` colgado de `padre` (o del primero sin padre; si no hay red,
+    /// crea la SED); recalcula los vanos afectados. Devuelve el índice del nuevo nodo.
+    pub fn agregar_poste(&mut self, padre: Option<usize>, xy: [f64; 2]) -> Result<usize, String> {
+        self.apilar();
+        let cond = self.conductor_nuevo.clone();
+        let rd = self.red.as_mut().ok_or("No hay red")?;
+        let padre = match padre {
+            Some(i) => rd.nodos.get(i).ok_or("poste padre inexistente")?.nodo.clone(),
+            None => rd.nodos.iter().find(|n| n.padre.is_empty()).map(|n| n.nodo.clone()).unwrap_or_default(),
+        };
+        let nombre = if padre.is_empty() { "SED".to_string() } else { nombre_libre(rd) };
+        rd.nodos.push(Nodo {
+            nodo: nombre,
+            conductor: if padre.is_empty() { String::new() } else { cond },
+            padre,
+            este: Some(xy[0]),
+            norte: Some(xy[1]),
+            ..Default::default()
+        });
+        let i = rd.nodos.len() - 1;
+        ajustar_longitudes(rd, i);
+        Ok(i)
+    }
+
+    /// Elimina el poste `i` si no tiene derivaciones.
+    pub fn eliminar_poste(&mut self, i: usize) -> Result<(), String> {
+        let rd = self.red.as_ref().ok_or("No hay red")?;
+        let nombre = rd.nodos.get(i).ok_or("poste inexistente")?.nodo.clone();
+        if rd.nodos.iter().any(|n| n.padre == nombre) {
+            return Err(format!("{nombre} tiene derivaciones: elimine primero los postes que cuelgan de él"));
+        }
+        self.apilar();
+        if let Some(rd) = &mut self.red {
+            rd.nodos.remove(i);
+        }
+        self.sel = None;
+        self.multi.clear();
+        Ok(())
+    }
+
+    /// Marca la red como editada (para deshacer) y devuelve los nodos; tras mover un nodo use
+    /// [`ajustar_longitudes`].
+    pub fn editar(&mut self) -> Option<&mut Red> {
+        self.apilar();
+        self.red.as_mut()
+    }
+
     pub fn exportar(&self, c: &Path, zona: &str) -> Result<Vec<PathBuf>, String> {
         let (rd, r) = (self.red.as_ref().ok_or("No hay red")?, self.resultado.as_ref().ok_or("Calcule primero")?);
         let mut out = vec![escribir_excel(&c.join("caida_tension.xlsx"), &self.tablas)?];
@@ -288,7 +335,7 @@ pub fn importar_redcad(origen: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
 }
 
 /// Recalcula la longitud de los tramos del nodo `i` y de sus hijos según el plano.
-fn ajustar_longitudes(rd: &mut Red, i: usize) {
+pub fn ajustar_longitudes(rd: &mut Red, i: usize) {
     let nombre = rd.nodos[i].nodo.clone();
     let afectados: Vec<usize> = (0..rd.nodos.len()).filter(|&k| k == i || rd.nodos[k].padre == nombre).collect();
     for k in afectados {
@@ -677,27 +724,10 @@ fn plano(app: &mut App, ui: &mut egui::Ui, alto: f32) {
                 if resp.clicked() {
                     if let Some(x) = puntero {
                         accion = Some(Box::new(move |st: &mut EstadoRed| {
-                            st.apilar();
-                            let cond = st.conductor_nuevo.clone();
-                            let Some(rd) = &mut st.red else { return };
-                            let raiz_existe = rd.nodos.iter().any(|n| n.padre.is_empty());
-                            let padre = match st.sel.filter(|&i| i < rd.nodos.len()) {
-                                Some(i) => rd.nodos[i].nodo.clone(),
-                                None if raiz_existe => rd.nodos.iter().find(|n| n.padre.is_empty()).unwrap().nodo.clone(),
-                                None => String::new(),
-                            };
-                            let nombre = if padre.is_empty() { "SED".to_string() } else { nombre_libre(rd) };
-                            rd.nodos.push(Nodo {
-                                nodo: nombre,
-                                conductor: if padre.is_empty() { String::new() } else { cond },
-                                padre,
-                                este: Some(x.x),
-                                norte: Some(x.y),
-                                ..Default::default()
-                            });
-                            let i = rd.nodos.len() - 1;
-                            ajustar_longitudes(rd, i);
-                            st.sel = Some(i);
+                            let padre = st.sel.filter(|&i| st.red.as_ref().is_some_and(|r| i < r.nodos.len()));
+                            if let Ok(i) = st.agregar_poste(padre, [x.x, x.y]) {
+                                st.sel = Some(i);
+                            }
                         }));
                     }
                 }
@@ -725,18 +755,9 @@ fn plano(app: &mut App, ui: &mut egui::Ui, alto: f32) {
                 if resp.clicked() {
                     if let Some(i) = cerca(puntero) {
                         accion = Some(Box::new(move |st: &mut EstadoRed| {
-                            let Some(rd) = &st.red else { return };
-                            let nombre = rd.nodos[i].nodo.clone();
-                            if rd.nodos.iter().any(|n| n.padre == nombre) {
-                                st.resumen = format!("{nombre} tiene derivaciones: elimine primero los postes que cuelgan de él");
-                                return;
+                            if let Err(e) = st.eliminar_poste(i) {
+                                st.resumen = e;
                             }
-                            st.apilar();
-                            if let Some(rd) = &mut st.red {
-                                rd.nodos.remove(i);
-                            }
-                            st.sel = None;
-                            st.multi.clear();
                         }));
                     }
                 }
@@ -977,17 +998,9 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
         // Supr: elimina el poste seleccionado (si no tiene derivaciones)
         if ui.input(|i| i.key_pressed(egui::Key::Delete)) && !ui.ctx().egui_wants_keyboard_input() {
             let st = &mut app.red;
-            if let (Some(i), Some(rd)) = (st.sel, &st.red) {
-                let nombre = rd.nodos[i].nodo.clone();
-                if rd.nodos.iter().any(|n| n.padre == nombre) {
-                    st.resumen = format!("{nombre} tiene derivaciones: elimine primero los postes que cuelgan de él");
-                } else {
-                    st.apilar();
-                    if let Some(rd) = &mut st.red {
-                        rd.nodos.remove(i);
-                    }
-                    st.sel = None;
-                    st.multi.clear();
+            if let Some(i) = st.sel {
+                if let Err(e) = st.eliminar_poste(i) {
+                    st.resumen = e;
                 }
             }
         }
